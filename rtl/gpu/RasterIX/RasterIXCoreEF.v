@@ -760,6 +760,7 @@ module RasterIXCoreEF #(
     ) graphicCore (
         .aclk(aclk),
         .resetn(resetn),
+        .texCacheFlush(1'b0),
         
         .s_cmd_axis_tvalid(s_cmd_axis_tvalid),
         .s_cmd_axis_tready(s_cmd_axis_tready),

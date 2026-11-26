@@ -20,7 +20,11 @@
 module bm_gpu_regs #(
     parameter N = 2,
     parameter [7:0] SETUP_II = 8'd132,
-    parameter COLOR_SWAP = 0
+    parameter COLOR_SWAP = 0,
+    // ZSKIP = 1 builds the conditional depth write-out (CAPS2 bit 0): register 0x03C holds a submission sequence
+    // number; while the running submission's SUBMIT_SEQ equals it (and it is not 0), a depth COMMIT marked
+    // conditional (bm_setup_unit) is dropped.  0 = the map as before (0x01C and 0x03C read 0, writes dropped).
+    parameter ZSKIP = 0
 ) (
     // AXI4-Lite, clk_h
     input  wire          clk_h,
@@ -38,6 +42,8 @@ module bm_gpu_regs #(
     output reg  [11:0]   fe_set, output reg [11:0] fe_clr,
     output reg           kick, output reg [31:0] sub_dir, output reg [6:0] sub_bands, output reg [31:0] sub_seq,
     output reg           err_clr, output reg l2_inv,
+    output reg  [31:0]   zskip_seq,                 // 0x03C (0 when ZSKIP = 0)
+    input  wire [31:0]   zskip_cnt,                 // the conditional depth COMMITs dropped (0x048)
     output reg  [1:0]    arm_claim, input wire [1:0] arm_grant, input wire [7:0] band_idx, input wire band_done,
     output reg  [3:0]    perf_addr, input wire [N*32-1:0] perf_rdata,
     input  wire [31:0]   status, input wire [31:0] err, input wire [31:0] fence_done, input wire [31:0] kick_clocks,
@@ -110,13 +116,16 @@ module bm_gpu_regs #(
     localparam [0:0]  CSW = (COLOR_SWAP != 0) ? 1'b1 : 1'b0;
     localparam [31:0] CAPS = {8'd64, SETUP_II, 1'b0, CSW, 6'b111111, 4'd1, 4'd0};
     localparam [31:0] VERSION = (COLOR_SWAP != 0) ? 32'h00010001 : 32'h00010000;   // interface 1.1 with CSWAP, else 1.0
+    // CAPS2 (0x01C): the features CAPS has no bit left for; [0] ZSKIP.  An older core reads 0 there.
+    localparam [0:0]  ZSK = (ZSKIP != 0) ? 1'b1 : 1'b0;
+    localparam [31:0] CAPS2 = {31'd0, ZSK};
     always @(posedge clk_g) begin
         kick <= 1'b0; err_clr <= 1'b0; l2_inv <= 1'b0; perf_clear <= 1'b0; arm_claim <= 2'b00;
         if (!resetn_g) begin
             req_seen <= 1'b0; ack_t <= 1'b0; gs <= G_IDLE; wcnt <= 4'd0; ga <= 12'd0; dg <= 32'd0;
             wg <= 1'b0; rd_g <= 32'd0;
             ctrl_enable <= 1'b0; ctrl_swap <= 1'b1; ctrl_cswap <= 1'b0; perf_freeze <= 1'b0; fe_set <= 12'd0; fe_clr <= 12'd0;
-            sub_dir <= 32'd0; sub_bands <= 7'd0; sub_seq <= 32'd0; perf_addr <= 4'd0;
+            sub_dir <= 32'd0; sub_bands <= 7'd0; sub_seq <= 32'd0; perf_addr <= 4'd0; zskip_seq <= 32'd0;
         end else begin
             case (gs)
                 G_IDLE: if (!g_alive) req_seen <= req_s[2];
@@ -135,6 +144,7 @@ module bm_gpu_regs #(
                             12'h028: sub_seq <= dg;
                             12'h02C: kick <= ctrl_enable;
                             12'h038: l2_inv <= dg[0];
+                            12'h03C: zskip_seq <= ZSK ? dg : 32'd0;
                             default: ;
                         endcase
                         gs <= G_ACK;
@@ -157,6 +167,9 @@ module bm_gpu_regs #(
                                 12'h02C: rd_g <= sub_seq;
                                 12'h030: rd_g <= fence_done;
                                 12'h034: rd_g <= kick_clocks;
+                                12'h01C: rd_g <= CAPS2;
+                                12'h03C: rd_g <= zskip_seq;
+                                12'h048: rd_g <= ZSK ? zskip_cnt : 32'd0;
                                 12'h100: rd_g <= l2_hits;
                                 12'h104: rd_g <= l2_misses;
                                 12'h180: rd_g <= disp_cnt[0*32 +: 32];

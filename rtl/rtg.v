@@ -33,6 +33,10 @@
 // B80C00..B80FFF pointer sprite, write-only words: 0..191 image, 192..197 colours 1..3,
 //                198 X, 199 Y, 200 enable
 
+// The base commits at the low write: a write to $B80100 goes to a shadow, a write to $B80102 sets the whole
+// base, {shadow, low}, in one clock, so no reader of the base sees a new high half with an old low half.
+// Write high, then low.  A read of $B80100 returns the shadow.
+
 module rtg
 (
 	input             clk,           // clock
@@ -64,6 +68,7 @@ module rtg
 );
 
 reg [23:0] rpal;
+reg [15:0] base_hi_sh;   // $B80100's shadow, committed with $B80102
 
 wire r_en  = aen && (rs[11:4]  == 'h10);
 wire r_pal = aen && (rs[11:10] == 1);
@@ -75,8 +80,8 @@ always @(posedge clk) begin
 	else if(wr) begin
 		if(r_en) begin
 			case(rs[3:1])
-				0: base[31:16] <= data_in;
-				1: base[15:0]  <= data_in;
+				0: base_hi_sh  <= data_in;
+				1: base        <= {base_hi_sh, data_in};
 				2: format      <= data_in[5:0];   //  keep bit 5
 				3: ena         <= data_in[0];
 				4: hsize       <= data_in[11:0];
@@ -96,7 +101,7 @@ always @(posedge clk) begin
 	dout <= 16'h0000;
 	if(r_en) begin
 		case(rs[3:1])
-			0: dout <= base[31:16];
+			0: dout <= base_hi_sh;
 			1: dout <= base[15:0];
 			2: dout <= format;
 			3: dout <= ena;

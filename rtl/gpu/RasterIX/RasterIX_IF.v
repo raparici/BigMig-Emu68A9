@@ -44,6 +44,14 @@ module RasterIX_IF #(
     parameter TEXTURE_PAGE_SIZE = 2048,
     parameter ENABLE_EXTERNAL_TEXTURE_MEMORY = 0,
     parameter CACHE_SIZE = 1024,
+    // the quad texture cache (see RasterIXRenderCore)
+    parameter CACHE_TAG_RAM = 0,
+    parameter CACHE_KEEP = 0,
+    parameter TMU_FIFO_LG = 5,
+    parameter CACHE_CMDQ_LG = 5,
+    parameter CACHE_CREDITS = 0,
+    // read bursts the unit's crossbar lets out at once (verilog-axi M_ISSUE, 4 = its default)
+    parameter XBAR_ISSUE = 4,
 
     // Enables the fog unit
     parameter ENABLE_FOG = 1,
@@ -89,6 +97,7 @@ module RasterIX_IF #(
 (
     input  wire                             aclk,
     input  wire                             resetn,
+    input  wire                             texCacheFlush,  // CACHE_KEEP's flush
 
     // AXI Stream command interface
     input  wire                             s_cmd_axis_tvalid,
@@ -233,6 +242,7 @@ module RasterIX_IF #(
         .M_ID_WIDTH(ID_WIDTH),
         .M_ADDR_WIDTH(ADDR_WIDTH[0 +: 32]),
         .S_THREADS({ NRS { 32'd1 } }),
+        .M_ISSUE(XBAR_ISSUE),
         .AWUSER_ENABLE(COLOR_SWAP != 0),
         .AWUSER_WIDTH(1),
         .ARUSER_ENABLE(COLOR_SWAP != 0),
@@ -748,6 +758,11 @@ module RasterIX_IF #(
         .ENABLE_TEXTURE_FILTERING(ENABLE_TEXTURE_FILTERING),
         .ENABLE_EXTERNAL_TEXTURE_MEMORY(ENABLE_EXTERNAL_TEXTURE_MEMORY),
         .CACHE_SIZE(CACHE_SIZE),
+        .CACHE_TAG_RAM(CACHE_TAG_RAM),
+        .CACHE_KEEP(CACHE_KEEP),
+        .TMU_FIFO_LG(TMU_FIFO_LG),
+        .CACHE_CMDQ_LG(CACHE_CMDQ_LG),
+        .CACHE_CREDITS(CACHE_CREDITS),
         .ENABLE_FOG(ENABLE_FOG),
         .FRAMEBUFFER_SUB_PIXEL_WIDTH(FRAMEBUFFER_SUB_PIXEL_WIDTH),
         .SUB_PIXEL_CALC_PRECISION(SUB_PIXEL_CALC_PRECISION),
@@ -761,6 +776,7 @@ module RasterIX_IF #(
     ) rixif (
         .aclk(aclk),
         .resetn(resetn),
+        .texCacheFlush(texCacheFlush),
         
         .s_cmd_axis_tvalid(cmd_axis_tvalid),
         .s_cmd_axis_tready(cmd_axis_tready),

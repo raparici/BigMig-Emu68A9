@@ -30,6 +30,7 @@ module bm_gpu_disp #(
     input  wire [6:0]        nbands,
     input  wire [31:0]       seq,
     output reg               active,                  // a submission is in progress
+    output wire [31:0]       run_seq,                 // its SUBMIT_SEQ, latched at its DOORBELL
     output reg  [31:0]       fence_done,
     output reg  [7:0]        err,
     input  wire              err_clr,
@@ -67,6 +68,7 @@ module bm_gpu_disp #(
     reg  [2:0]  ds;
     reg  [6:0]  nb;
     reg  [31:0] sq;
+    assign run_seq = sq;
     reg  [31:0] da;                                   // the directory's address
     reg  [3:0]  dhead;                                // words before the directory in its aligned span
     reg  [8:0]  dtot;                                 // words in the span
@@ -107,7 +109,7 @@ module bm_gpu_disp #(
     always @(posedge clk) begin
         f_push <= {N{1'b0}}; bprog <= 1'b0; dwe <= 1'b0;
         if (!resetn) begin
-            ds <= D_IDLE; active <= 1'b0; dir_ready <= 1'b0; fence_done <= 32'd0; err <= 8'd0;
+            ds <= D_IDLE; active <= 1'b0; dir_ready <= 1'b0; fence_done <= 32'd0; err <= 8'd0; sq <= 32'd0;
             c_tvalid <= {N{1'b0}}; u_claim <= {N{1'b0}}; dturn <= {LGN{1'b0}}; nb <= 7'd0;
             for (u = 0; u < N; u = u + 1) us[u] <= U_IDLE;
             cnt_sub <= 0; cnt_bands0 <= 0; cnt_bands1 <= 0; cnt_chunks <= 0; cnt_links <= 0; cnt_bytes <= 0;

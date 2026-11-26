@@ -24,6 +24,11 @@ module bm_setup_unit #(
     input  wire          resetn,
     input  wire          swap_en,
     input  wire [11:0]   fe_set, fe_clr,
+    // the conditional depth write-out: a FRAMEBUFFER header that COMMITs the DEPTH buffer alone with bit 27 set
+    // (the top bit of its 20-bit size, never set by a band's size) is conditional.  While zskip is high it is
+    // dropped like a NOP (zdrop pulses); otherwise it is forwarded with bit 27 cleared.  Tie zskip low: as before.
+    input  wire          zskip,
+    output reg           zdrop,
     // the command stream from the DMA; tuser = the last payload word of a list chunk
     input  wire          s_tvalid, output wire s_tready, input wire s_tlast, input wire s_tuser, input wire [31:0] s_tdata,
     // to the render core
@@ -70,6 +75,8 @@ module bm_setup_unit #(
     reg         fwd_cfg; reg [4:0] fwd_reg;
     reg         linkseen;
     wire [3:0]  op = w[31:28];
+    wire        zcond = (ps == P_HDR) && (op == 4'd2) && w[27] && w[0] && w[5] && !w[4];
+    wire        zgone = zcond && zskip;
     wire        ring_free = (rs[rfill] == 2'd0);
     wire        in_soon = (ps == P_REC);
     wire        eng_busy = e_busy;
@@ -84,6 +91,7 @@ module bm_setup_unit #(
                 if (op == 4'd6)      acc_word = ring_free || (w[7:0] != 8'd18);      // capture (or skip a bad count)
                 else if (op == 4'd7) acc_word = 1'b1;                                // LINK
                 else if (op >= 4'd8 || op == 4'd0) acc_word = 1'b1;                  // dropped (unknown) / NOP
+                else if (zgone) acc_word = 1'b1;                                     // a skipped depth COMMIT
                 else begin pres_word = !pending; acc_word = !pending && m_tready; end
             end
             P_FWD:   begin pres_word = 1'b1; acc_word = m_tready; end
@@ -106,7 +114,8 @@ module bm_setup_unit #(
     endfunction
     // the forwarded word, with the FEATURE_ENABLE override applied
     wire        is_fe_payload = (ps == P_FWD) && fwd_cfg && (fwd_reg == 5'd0);
-    wire [31:0] fwd_data = is_fe_payload ? ((w & ~{20'd0, fe_clr}) | {20'd0, fe_set}) : w;
+    wire [31:0] fwd_data = is_fe_payload ? ((w & ~{20'd0, fe_clr}) | {20'd0, fe_set}) :
+                           zcond ? {w[31:28], 1'b0, w[26:0]} : w;          // a kept conditional COMMIT, unmarked
     wire        e_take = e_in_take, e_alloc = e_ob_alloc, ob_we = e_ob_we, ev_drop = e_ev_drop, ev_done = e_ev_done;
     wire        ev_rec_free = e_ev_rec_free;
     wire [7:0]  ob_waddr = e_ob_waddr; wire [31:0] ob_wdata = e_ob_wdata; wire [1:0] ev_slot = e_ev_slot, ev_rec = e_ev_rec;
@@ -134,7 +143,7 @@ module bm_setup_unit #(
     assign m_tlast  = st_on ? (st_pos == 6'd38 && obtl[ostream]) : s_tlast;
     integer i;
     always @(posedge clk) begin
-        chunk_done <= 1'b0;
+        chunk_done <= 1'b0; zdrop <= 1'b0;
         if (!resetn) begin
             ps <= P_HDR; pcnt <= 0; rpos <= 0; rfill <= 0; rnext <= 0; oalloc <= 0; ostream <= 0; obusy <= 1'b0;
             for (i = 0; i < 4; i = i + 1) begin rs[i] <= 0; obs[i] <= 0; obd[i] <= 0; end
@@ -162,6 +171,8 @@ module bm_setup_unit #(
                             err_op <= incerr(err_op); err_flag <= 1'b1;
                         end else if (op == 4'd0) begin
                             cnt_nop <= inc(cnt_nop);         // a NOP has no effect: dropped (it would cost the core a drain)
+                        end else if (zgone) begin
+                            zdrop <= 1'b1;
                         end else begin
                             cnt_fwd <= inc(cnt_fwd);
                             fwd_cfg <= (op == 4'd1); fwd_reg <= w[4:0];

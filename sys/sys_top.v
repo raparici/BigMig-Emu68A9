@@ -2340,8 +2340,11 @@ localparam GPU_COLOR_SWAP = 1;
 `else
 localparam GPU_COLOR_SWAP = 0;
 `endif
+// each unit's texture L1: 8 KB, its tags in block RAM
+localparam GPU_L1_BYTES = 8192;
 bm_gpu_top #(.N(2), .UC_FILE("rtl/gpu/bigmig/bm_setup_ucode.hex"), .LUT_FILE("rtl/gpu/bigmig/bm_setup_lut.hex"),
-	.LEAN_CNT(GPU_LEAN_CNT), .SETUP_SHARED(GPU_SETUP_SHARED), .COLOR_SWAP(GPU_COLOR_SWAP)) u_gpu
+	.LEAN_CNT(GPU_LEAN_CNT), .SETUP_SHARED(GPU_SETUP_SHARED), .COLOR_SWAP(GPU_COLOR_SWAP),
+	.CACHE_SIZE(GPU_L1_BYTES), .CACHE_TAG_RAM(1)) u_gpu
 (
 	.clk_g(clk_gpu), .resetn_g(gpu_resetn), .clk_h(clk_100m), .resetn_h(~reset),
 	.s_awaddr(gpu_l_awaddr), .s_awvalid(gpu_l_awvalid), .s_awready(gpu_l_awready),

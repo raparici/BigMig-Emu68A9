@@ -28,6 +28,16 @@ module TextureReader #(
     parameter ADDR_WIDTH = 32,
     parameter PAGE_SIZE = 2048,
     parameter CACHE_SIZE = 1024,
+    // G2_QUAD's TexQuadCache tags: 0 = registers, 1 = block RAM; unused by the stock path
+    parameter TAG_RAM = 0,
+    // G2_QUAD, 1: the cache keeps its lines across texture binds -- each tag carries the bound texture's first
+    // page's physical address, and the cache is flushed by `flush` (once a submission) instead of by every
+    // page-table word (0, as RasterIX).  Valid only while a texture's memory never changes inside a submission
+    // and a page belongs to one texture at a time.  Use with TAG_RAM 1 (the tags grow by 20 bits).
+    parameter KEEP = 0,
+    // G2_QUAD's command queue (lg) and fills in flight (0 = the G2_CREDITS macro)
+    parameter QC_CMDQ_LG = 5,
+    parameter QC_CREDITS = 0,
 
     parameter STREAM_WIDTH = 32,
     parameter TEX_ADDR_WIDTH = 17,
@@ -37,6 +47,7 @@ module TextureReader #(
 (
     input  wire                             aclk,
     input  wire                             resetn,
+    input  wire                             flush,      // KEEP: clear the cache (unused otherwise)
     input  wire                             enable,
     input  wire                             nearest,
 
@@ -101,6 +112,40 @@ module TextureReader #(
 `ifndef G2_CREDITS
 `define G2_CREDITS 8
 `endif
+    // KEEP: the bound texture's identity = its page table's first word (page 0's physical address), taken as the
+    // table streams in (the parser streams it only with no fragment in the pipeline, so the cache is idle)
+    localparam PG_LG    = $clog2(PAGE_SIZE);
+    localparam TEXID_W  = (KEEP != 0) ? (ADDR_WIDTH - PG_LG) : 0;
+    localparam TID_W1   = (TEXID_W > 0) ? TEXID_W : 1;
+    wire [TID_W1 - 1 : 0]           qcTexId;
+    wire                            qcInvalidate;
+    generate
+        if (KEEP != 0)
+        begin : g_keep
+            reg  [TID_W1 - 1 : 0]   texId;
+            reg                     ptFirst;            // the next page-table word is page 0's
+            always @(posedge aclk)
+            begin
+                if (!resetn)
+                begin
+                    texId <= 0;
+                    ptFirst <= 1'b1;
+                end
+                else if (s_axis_tvalid)
+                begin
+                    if (ptFirst) texId <= s_axis_tdata[PG_LG +: TID_W1];
+                    ptFirst <= s_axis_tlast;
+                end
+            end
+            assign qcTexId = texId;
+            assign qcInvalidate = flush;
+        end
+        else
+        begin : g_nokeep
+            assign qcTexId = 1'b0;
+            assign qcInvalidate = s_axis_tvalid;        // as soon as a new page table is set (as RasterIX)
+        end
+    endgenerate
     TexQuadCache #(
         .TEXEL_WIDTH(TEXEL_WIDTH),
         .DATA_WIDTH(DATA_WIDTH),
@@ -108,11 +153,15 @@ module TextureReader #(
         .TEX_ADDR_WIDTH(TEX_ADDR_WIDTH),
         .ADDR_WIDTH(BYTE_ADDR_WIDTH),
         .CACHE_SIZE(CACHE_SIZE),
-        .CREDITS(`G2_CREDITS)
+        .CREDITS((QC_CREDITS != 0) ? QC_CREDITS : `G2_CREDITS),
+        .CMDQ_LG(QC_CMDQ_LG),
+        .TAG_RAM(TAG_RAM),
+        .TEXID_W(TEXID_W)
     ) texQuadCache_inst (
         .aclk(aclk),
         .resetn(resetn),
-        .invalidate(s_axis_tvalid),
+        .invalidate(qcInvalidate),
+        .tex_id(qcTexId),
         .enable(enable),
         .nearest(nearest),
         .s_tr_valid(s_tr_valid),

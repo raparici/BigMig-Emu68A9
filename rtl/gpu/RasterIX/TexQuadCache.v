@@ -1,3 +1,19 @@
+// TAG_RAM: where stage A keeps its tags.
+//   0 = registers, read through LINES-way multiplexers (the cache as before).
+//   1 = block RAM: two true-dual-port copies of { valid, epoch, tag } x LINES, port A shared by the write and one
+//       tap's read, port B the other tap's read.  One more stage: A1 (the quad looked up) is loaded from the input
+//       FIFO's head (A0), whose line indices are read EVERY clock, so the read A1 uses sees every earlier fill.
+//       A move never shares a clock with a write: read-during-write values are never used.  A1 applies its own
+//       fills to the tags it holds.  Invalidate moves the epoch on and sweeps one entry a clock (an epoch comes
+//       back only after LINES invalidate clocks, by when the sweep has cleared every older entry); reset sweeps
+//       all LINES entries before stage A starts.  The same command stream as TAG_RAM 0, one clock more latency.
+//   ramstyle "M10K" (Cyclone V), as for bank0 / bank1.
+//
+// TEXID_W: lines kept across texture binds.
+//   0 = the tags are the line's virtual texture address: the caller flushes at every bind.
+//   > 0 = every tag also carries tex_id (the bound texture's memory) and a line's index is its address's low bits
+//       XOR tex_id's low bits, so a line hits only for the texture that filled it.  tex_id may change only while
+//       the cache is idle.
 module TexQuadCache #(
     parameter TEXEL_WIDTH = 16,
     parameter DATA_WIDTH = 32,
@@ -7,12 +23,15 @@ module TexQuadCache #(
     parameter CACHE_SIZE = 1024,
     parameter LINE_SIZE = 32,
     parameter CREDITS = 8,                      // line fills issued and not yet written
-    parameter CMDQ_LG = 5                       // run-ahead: commands between stage A and stage B
+    parameter CMDQ_LG = 5,                      // run-ahead: commands between stage A and stage B
+    parameter TAG_RAM = 0,                      // stage A's tags: 0 = registers, 1 = block RAM (see above)
+    parameter TEXID_W = 0                       // the texture's identity in every tag (0 = none; see above)
 )
 (
     input  wire                             aclk,
     input  wire                             resetn,
     input  wire                             invalidate,
+    input  wire [((TEXID_W > 0) ? TEXID_W : 1) - 1 : 0] tex_id,     // TEXID_W > 0 only
     input  wire                             enable,
     input  wire                             nearest,
 
@@ -55,6 +74,7 @@ module TexQuadCache #(
     localparam IDX_W    = $clog2(LINES);                       // 5
     localparam LADDR_W  = TEX_ADDR_WIDTH - OFF_W;              // line address (texel address >> OFF_W)
     localparam TAG_W    = LADDR_W - IDX_W;
+    localparam KTAG_W   = TAG_W + TEXID_W;                     // a stored tag: { texture, the address's tag }
     localparam WA_W     = IDX_W + OFF_W - 1;                   // word address inside a bank
     localparam WORDS    = 1 << WA_W;                           // texels a bank (256)
     localparam BEATS    = (LINE_SIZE * 8) / DATA_WIDTH;        // 8 at 32 bits, 4 at 64
@@ -89,8 +109,11 @@ module TexQuadCache #(
     reg                     inWr, inRd;
     assign s_tr_ready = inCnt != 2;
     wire                    inPush = s_tr_valid && s_tr_ready;
-    wire                    curV = inCnt != 0;
-    wire [IN_W - 1 : 0]     cur = inQ[inRd];
+    // the quad stage A looks up, and the FIFO's pop: TAG_RAM 0 = the FIFO's head, popped by its READ;
+    // TAG_RAM 1 = A1, a register loaded from the head (driven in g_tags below)
+    wire                    curV;
+    wire [IN_W - 1 : 0]     cur;
+    wire                    inPop;
     wire [TEX_ADDR_WIDTH - 1 : 0] curA [0 : 3];
     assign curA[0] = cur[0 * TEX_ADDR_WIDTH +: TEX_ADDR_WIDTH];
     assign curA[1] = cur[1 * TEX_ADDR_WIDTH +: TEX_ADDR_WIDTH];
@@ -103,20 +126,35 @@ module TexQuadCache #(
     // ------------------------------------------------------------------------------------------------
     // stage A: tags, fills, commands
     // ------------------------------------------------------------------------------------------------
-    reg                     tV [0 : LINES - 1];
-    reg  [TAG_W - 1 : 0]    tT [0 : LINES - 1];
     wire [LADDR_W - 1 : 0]  la  [0 : 3];
     wire [IDX_W - 1 : 0]    idx [0 : 3];
-    wire [TAG_W - 1 : 0]    tag [0 : 3];
-    wire [ 3 : 0]           miss;
+    wire [KTAG_W - 1 : 0]   tag [0 : 3];
+    wire [ 3 : 0]           miss;                       // driven in g_tags (TAG_RAM 0 or 1)
+    wire [IDX_W - 1 : 0]    idxMix;                     // the texture's index offset (0 without TEXID_W)
     genvar g;
     generate
+        if (TEXID_W > 0)
+        begin : g_texid
+            // the index offset: tex_id's low bits, folded when tex_id is narrower than an index
+            if (TEXID_W >= IDX_W) begin : g_wide
+                assign idxMix = tex_id[0 +: IDX_W];
+            end else begin : g_narrow
+                assign idxMix = { { (IDX_W - TEXID_W) { 1'b0 } }, tex_id };
+            end
+        end
+        else
+        begin : g_notexid
+            assign idxMix = { IDX_W { 1'b0 } };
+        end
         for (g = 0; g < 4; g = g + 1)
         begin : g_tap
             assign la[g]   = curA[g][OFF_W +: LADDR_W];
-            assign idx[g]  = la[g][0 +: IDX_W];
-            assign tag[g]  = la[g][IDX_W +: TAG_W];
-            assign miss[g] = used[g] && !(tV[idx[g]] && (tT[idx[g]] == tag[g]));
+            assign idx[g]  = la[g][0 +: IDX_W] ^ idxMix;
+            if (TEXID_W > 0) begin : g_kt
+                assign tag[g] = { tex_id, la[g][IDX_W +: TAG_W] };
+            end else begin : g_t
+                assign tag[g] = la[g][IDX_W +: TAG_W];
+            end
         end
     endgenerate
     wire [ 1 : 0]           first = miss[0] ? 2'd0 : miss[1] ? 2'd1 : miss[2] ? 2'd2 : 2'd3;
@@ -139,7 +177,6 @@ module TexQuadCache #(
                                         curA[0][0], idx[0], curA[0][1 +: OFF_W - 1] };
     wire [CMD_W - 1 : 0]    fillCmd = { CMD_FILL, { (CMD_W - 1 - IDX_W) { 1'b0 } }, idx[first] };
 
-    integer i;
     always @(posedge aclk)
     begin
         if (!resetn)
@@ -148,7 +185,6 @@ module TexQuadCache #(
             cqWr <= 0; cred <= 0;
                                                       // a second driver Quartus refuses (Error 10028); Verilator took it
             m_axi_arvalid <= 1'b0;
-            for (i = 0; i < LINES; i = i + 1) tV[i] <= 1'b0;
         end
         else
         begin
@@ -158,17 +194,15 @@ module TexQuadCache #(
                 inQ[inWr] <= { enable, nearest, s_tr_addr_11, s_tr_addr_10, s_tr_addr_01, s_tr_addr_00 };
                 inWr <= !inWr;
             end
-            if (pushRead) inRd <= !inRd;
-            inCnt <= inCnt + (inPush ? 2'd1 : 2'd0) - (pushRead ? 2'd1 : 2'd0);
+            if (inPop) inRd <= !inRd;
+            inCnt <= inCnt + (inPush ? 2'd1 : 2'd0) - (inPop ? 2'd1 : 2'd0);
 
-            // AR channel
+            // AR channel (the tags a fill writes: g_tags)
             if (m_axi_arvalid && m_axi_arready) m_axi_arvalid <= 1'b0;
             if (issueFill)
             begin
                 m_axi_arvalid <= 1'b1;
                 m_axi_araddr  <= { la[first], { (OFF_W + 1) { 1'b0 } } };
-                tV[idx[first]] <= 1'b1;
-                tT[idx[first]] <= tag[first];
             end
             cred <= cred + (issueFill ? 16'd1 : 16'd0) - (fillDone ? 16'd1 : 16'd0);
 
@@ -184,11 +218,132 @@ module TexQuadCache #(
                 cq[cqWr[CMDQ_LG - 1 : 0]] <= readCmd;
                 cqWr <= cqWr + 1;
             end
-
-            if (invalidate)
-                for (i = 0; i < LINES; i = i + 1) tV[i] <= 1'b0;
         end
     end
+
+    // ------------------------------------------------------------------------------------------------
+    // stage A's tags (TAG_RAM: see the header)
+    // ------------------------------------------------------------------------------------------------
+    generate
+    if (TAG_RAM == 0)
+    begin : g_tags
+        // registers: the FIFO's head is looked up through LINES-way multiplexers, a fill writes its tag at once
+        reg                     tV [0 : LINES - 1];
+        reg  [KTAG_W - 1 : 0]   tT [0 : LINES - 1];
+        integer i;
+        for (g = 0; g < 4; g = g + 1)
+        begin : g_hit
+            assign miss[g] = used[g] && !(tV[idx[g]] && (tT[idx[g]] == tag[g]));
+        end
+        assign curV  = inCnt != 0;
+        assign cur   = inQ[inRd];
+        assign inPop = pushRead;
+        always @(posedge aclk)
+        begin
+            if (!resetn)
+                for (i = 0; i < LINES; i = i + 1) tV[i] <= 1'b0;
+            else
+            begin
+                if (issueFill)
+                begin
+                    tV[idx[first]] <= 1'b1;
+                    tT[idx[first]] <= tag[first];
+                end
+                if (invalidate)
+                    for (i = 0; i < LINES; i = i + 1) tV[i] <= 1'b0;
+            end
+        end
+    end
+    else
+    begin : g_tags
+        // block RAM: A0 = the FIFO's head, A1 = the quad looked up
+        localparam EP_W = IDX_W;                        // the epoch: comes back after 2^EP_W = LINES invalidate clocks
+        localparam TE_W = 1 + EP_W + KTAG_W;            // an entry: { valid, epoch, tag }
+        integer k;
+        reg                     a1V;                    // A1 holds a quad
+        reg                     a1First;                // A1's first clock: its tags are this clock's RAM reads
+        reg  [IN_W - 1 : 0]     a1Q;
+        wire                    a1Move;                 // A0 -> A1 at this clock's edge
+        reg  [EP_W - 1 : 0]     ep;
+        reg                     swBusy;                 // the reset sweep (LINES clocks)
+        reg  [IDX_W - 1 : 0]    swPtr;
+        wire                    swWe;                   // a sweep write: reset, or one entry a clock of invalidate
+        wire                    tWe;
+        wire [IDX_W - 1 : 0]    tWa;
+        wire [TE_W - 1 : 0]     tWd;
+        wire [IN_W - 1 : 0]     hq;                     // A0
+        wire [IDX_W - 1 : 0]    hIdx [0 : 3];           // A0's line indices: the RAMs' read addresses, every clock
+        wire [TE_W - 1 : 0]     tq   [0 : 3];           // the reads, in tap order
+        reg                     hV [0 : 3];             // A1's tags after its first clock
+        reg  [KTAG_W - 1 : 0]   hT [0 : 3];
+        wire                    tv [0 : 3];             // A1's tags this clock
+        wire [KTAG_W - 1 : 0]   tt [0 : 3];
+        wire                    fwd [0 : 3];            // the tap is on the line index A1 fills this clock
+
+        // a move never shares a clock with a write: a fill keeps A1 (issueFill excludes pushRead), and an
+        // invalidate or the reset sweep stops every move
+        assign a1Move = (inCnt != 0) && (!a1V || pushRead) && !invalidate && !swBusy;
+        assign curV   = a1V;
+        assign cur    = a1Q;
+        assign inPop  = a1Move;
+        assign swWe   = swBusy || invalidate;
+        assign tWe    = swWe || issueFill;             // issueFill excludes invalidate, and needs A1 (none while sweeping)
+        assign tWa    = swWe ? swPtr : idx[first];
+        assign tWd    = swWe ? { TE_W { 1'b0 } } : { 1'b1, ep, tag[first] };
+        assign hq     = inQ[inRd];
+
+        for (g = 0; g < 4; g = g + 1)
+        begin : g_hit
+            assign hIdx[g] = hq[g * TEX_ADDR_WIDTH + OFF_W +: IDX_W] ^ idxMix;
+            assign tv[g]   = a1First ? (tq[g][TE_W - 1] && (tq[g][KTAG_W +: EP_W] == ep)) : hV[g];
+            assign tt[g]   = a1First ? tq[g][0 +: KTAG_W] : hT[g];
+            assign miss[g] = used[g] && !(tv[g] && (tt[g] == tag[g]));
+            assign fwd[g]  = issueFill && (idx[g] == idx[first]);
+        end
+
+        // two true-dual-port copies, two taps each: port A = the write, or tap 2c's read; port B = tap 2c+1's read.
+        // The memory is TexQuadCacheTagCopy's (below), at module scope: Quartus 17 drops the ramstyle of a memory
+        // declared inside this generate loop (each copy then splits into two simple-dual-port RAMs).
+        for (g = 0; g < 2; g = g + 1)
+        begin : g_copy
+            wire [TE_W - 1 : 0]     qA, qB;
+            wire [IDX_W - 1 : 0]    aA;
+            wire                    rdEn;
+            assign aA = tWe ? tWa : hIdx[2 * g];        // one address a port (Quartus Info 276012)
+            assign rdEn = 1'b1;
+            TexQuadCacheTagCopy #(.AW(IDX_W), .DW(TE_W)) tc (
+                .clk(aclk), .we(tWe), .aA(aA), .d(tWd), .aB(hIdx[2 * g + 1]), .rdEn(rdEn), .qA(qA), .qB(qB));
+            assign tq[2 * g]     = qA;
+            assign tq[2 * g + 1] = qB;
+        end
+
+        always @(posedge aclk)
+        begin
+            if (!resetn)
+            begin
+                a1V <= 1'b0; a1First <= 1'b0;
+                ep <= 0; swBusy <= 1'b1; swPtr <= 0;
+                for (k = 0; k < 4; k = k + 1) hV[k] <= 1'b0;
+            end
+            else
+            begin
+                if (a1Move) a1V <= 1'b1;
+                else if (pushRead) a1V <= 1'b0;
+                a1First <= a1Move;
+                // A1's tags: carried, its own fill applied (every tap on that line index), cleared by invalidate
+                for (k = 0; k < 4; k = k + 1)
+                begin
+                    hV[k] <= !invalidate && (fwd[k] || tv[k]);
+                    hT[k] <= fwd[k] ? tag[first] : tt[k];
+                end
+                if (invalidate) ep <= ep + 1'b1;
+                if (swWe) swPtr <= swPtr + 1'b1;
+                if (swBusy && (&swPtr)) swBusy <= 1'b0;     // the last entry (LINES = 2^IDX_W)
+            end
+            if (a1Move) a1Q <= hq;
+        end
+    end
+    endgenerate
 
     // ------------------------------------------------------------------------------------------------
     // R FIFO: CREDITS lines of beats (show-ahead)
@@ -379,4 +534,34 @@ module TexQuadCache #(
         end
     end
 
+endmodule
+
+// TexQuadCacheTagCopy: one copy of TexQuadCache's TAG_RAM 1 tags, a true-dual-port RAM, port A written (we) or read
+// at aA, port B read at aB, both reads registered in the block.  A read made in a clock that writes is never used by
+// TexQuadCache, hence no_rw_check.  rdEn is unused here.
+// ramstyle: "M10K" (Cyclone V), as for TexQuadCache's bank0 / bank1.
+module TexQuadCacheTagCopy #(
+    parameter AW = 8,
+    parameter DW = 14
+) (
+    input  wire                 clk,
+    input  wire                 we,
+    input  wire [AW - 1 : 0]    aA,
+    input  wire [DW - 1 : 0]    d,
+    input  wire [AW - 1 : 0]    aB,
+    input  wire                 rdEn,
+    output reg  [DW - 1 : 0]    qA,
+    output reg  [DW - 1 : 0]    qB
+);
+    (* ramstyle = "M10K, no_rw_check" *)
+    reg  [DW - 1 : 0]   mem [0 : (1 << AW) - 1];
+    always @(posedge clk)
+    begin
+        if (we) mem[aA] <= d;
+        qA <= mem[aA];
+    end
+    always @(posedge clk)
+    begin
+        qB <= mem[aB];
+    end
 endmodule

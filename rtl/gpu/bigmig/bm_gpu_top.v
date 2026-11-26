@@ -32,7 +32,26 @@ module bm_gpu_top #(
     parameter LIST_FIFO_LG = 0,
     parameter LEAN_CNT = 0,
     parameter SETUP_SHARED = 0,
-    parameter COLOR_SWAP = 0
+    parameter COLOR_SWAP = 0,
+    // each unit's texture L1 keeps its tags in block RAM (1: one clock more latency, the same miss stream)
+    // instead of registers (0); the same texels either way
+    parameter CACHE_TAG_RAM = 0,
+    // each unit's texture L1 keeps its lines across texture binds (1; needs CACHE_TAG_RAM 1) and is flushed at
+    // every accepted DOORBELL instead of at every bind (0, as RasterIX): a texture's memory changes only between
+    // submissions (L2_INV comes before the doorbell)
+    parameter CACHE_KEEP = 0,
+    // the texture path's run-ahead and read caps; the defaults leave the netlist as before.  Each unit's TMU
+    // fragment FIFO and quad-cache command queue (lg), its fills in flight (0 = the G2_CREDITS macro), its own
+    // crossbar's read issue (verilog-axi's default 4), and the L2's return queue (lg, 4 = 16 reads past the tags)
+    parameter TMU_FIFO_LG = 5,
+    parameter QC_CMDQ_LG = 5,
+    parameter QC_CREDITS = 0,
+    parameter UNIT_ISSUE = 4,
+    parameter L2_RQ_LG = 4,
+    // the conditional depth write-out: 1 = register 0x03C ZSKIP (CAPS2 bit 0); while the running submission's
+    // SUBMIT_SEQ equals ZSKIP (not 0), each unit's setup unit drops the depth COMMITs its lists mark conditional,
+    // and 0x048 counts them.  0 = the netlist as before.
+    parameter ZSKIP = 0
 ) (
     input  wire          clk_g,
     input  wire          resetn_g,
@@ -57,17 +76,26 @@ module bm_gpu_top #(
     wire [N*12*32-1:0] scnt; wire [6*32-1:0] dcnt;
     wire        active; wire [7:0] derr;
     wire [N-1:0] pbusy, wrp, spend, fbusy, serr;
+    // ZSKIP: the register, the running submission's sequence, the decision (registered), the dropped COMMITs
+    wire [31:0] zsq, rsq; wire [N-1:0] zdr;
+    reg         zhit; reg [31:0] zcnt;
+    always @(posedge clk_g)
+        if (!resetn_g) begin zhit <= 1'b0; zcnt <= 32'd0; end
+        else begin
+            zhit <= (ZSKIP != 0) && active && (zsq != 32'd0) && (zsq == rsq);
+            zcnt <= zcnt + {31'd0, |zdr} + ((N > 1) ? {31'd0, &zdr} : 32'd0);   // N <= 2: one or two a clock
+        end
     wire [1:0]  fbusy2 = fbusy, spend2 = spend, wrp2 = wrp, pbusy2 = pbusy;
     wire [31:0] status = {16'd0, fbusy2, spend2, wrp2, pbusy2, 7'd0, active};
     wire [31:0] err = {{(24 - N){1'b0}}, serr, derr};
-    bm_gpu_regs #(.N(N), .COLOR_SWAP(COLOR_SWAP)) regs (
+    bm_gpu_regs #(.N(N), .COLOR_SWAP(COLOR_SWAP), .ZSKIP(ZSKIP)) regs (
         .clk_h(clk_h), .resetn_h(resetn_h),
         .awaddr(s_awaddr), .awvalid(s_awvalid), .awready(s_awready), .wdata(s_wdata), .wvalid(s_wvalid), .wready(s_wready),
         .bvalid(s_bvalid), .bready(s_bready), .bresp(s_bresp), .araddr(s_araddr), .arvalid(s_arvalid), .arready(s_arready),
         .rdata(s_rdata), .rvalid(s_rvalid), .rready(s_rready), .rresp(s_rresp),
         .clk_g(clk_g), .resetn_g(resetn_g), .ctrl_enable(en), .ctrl_swap(swap), .ctrl_cswap(cswap), .perf_freeze(pfz), .perf_clear(pcl),
         .fe_set(fe_set), .fe_clr(fe_clr), .kick(kick), .sub_dir(sdir), .sub_bands(sbands), .sub_seq(sseq),
-        .err_clr(eclr), .l2_inv(l2inv), .arm_claim(aclaim), .arm_grant(agrant), .band_idx(bidx), .band_done(bdone),
+        .err_clr(eclr), .l2_inv(l2inv), .zskip_seq(zsq), .zskip_cnt(zcnt), .arm_claim(aclaim), .arm_grant(agrant), .band_idx(bidx), .band_done(bdone),
         .perf_addr(paddr), .perf_rdata(prd), .status(status), .err(err), .fence_done(fence), .kick_clocks(kclk),
         .l2_hits(l2h), .l2_misses(l2m), .setup_cnt(scnt), .disp_cnt(dcnt));
     wire [N-1:0] c_v, c_r; wire [N*32-1:0] c_d;
@@ -76,7 +104,7 @@ module bm_gpu_top #(
     wire [N-1:0] ch_done, ch_link; wire [N*32-1:0] l_addr; wire [N*28-1:0] l_bytes;
     bm_gpu_disp #(.N(N), .LEAN(LEAN_CNT)) disp (
         .clk(clk_g), .resetn(resetn_g), .swap_en(swap), .kick(kick), .dir_addr(sdir), .nbands(sbands), .seq(sseq),
-        .active(active), .fence_done(fence), .err(derr), .err_clr(eclr),
+        .active(active), .run_seq(rsq), .fence_done(fence), .err(derr), .err_clr(eclr),
         .arm_claim(aclaim), .arm_grant(agrant), .band_idx(bidx), .band_done(bdone),
         .c_tvalid(c_v), .c_tready(c_r), .c_tdata(c_d), .r_tvalid(r0_v), .r_tready(r0_r), .r_tdata(r0_d),
         .f_push(f_push), .f_head(f_head), .f_len(f_len), .f_tail(f_tail), .f_full(f_full), .f_busy(fbusy),
@@ -88,6 +116,12 @@ module bm_gpu_top #(
     always @(posedge clk_g)
         if (!resetn_g) cswap_run <= 1'b0;
         else if (kick && !active) cswap_run <= cswap;
+    // CACHE_KEEP: the texture L1s are flushed the clock after an accepted DOORBELL (the units are idle then), so
+    // every texel the ARM wrote before it is fetched anew
+    reg  tex_flush;
+    always @(posedge clk_g)
+        if (!resetn_g) tex_flush <= 1'b0;
+        else tex_flush <= (CACHE_KEEP != 0) && kick && !active;
     wire [15:0] uca; wire [283:0] ucq; wire [15:0] la; wire [63:0] lq;
     bm_setup_rom #(.UC_FILE(UC_FILE), .LUT_FILE(LUT_FILE)) rom (.clk(clk_g),
         .uc_addr0(uca[7:0]), .uc_addr1(uca[15:8]), .uc_q0(ucq[141:0]), .uc_q1(ucq[283:142]),
@@ -166,7 +200,7 @@ module bm_gpu_top #(
         end
         assign fbusy[i] = xbusy | qbusy;                // the fence: no list word anywhere before the setup unit
         wire [31:0] c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11;
-        bm_setup_unit #(.LEAN(LEAN_CNT)) setup (.clk(clk_g), .resetn(resetn_g), .swap_en(swap), .fe_set(fe_set), .fe_clr(fe_clr),
+        bm_setup_unit #(.LEAN(LEAN_CNT)) setup (.clk(clk_g), .resetn(resetn_g), .swap_en(swap), .fe_set(fe_set), .fe_clr(fe_clr), .zskip(zhit), .zdrop(zdr[i]),
             .s_tvalid(fv), .s_tready(fr), .s_tlast(fl), .s_tuser(fu), .s_tdata(fd),
             .m_tvalid(sv), .m_tready(sr), .m_tlast(sl), .m_tdata(sd),
             .chunk_done(ch_done[i]), .chunk_link(ch_link[i]), .link_addr(l_addr[i*32 +: 32]), .link_bytes(l_bytes[i*28 +: 28]),
@@ -189,7 +223,8 @@ module bm_gpu_top #(
             .FRAMEBUFFER_SIZE_IN_PIXEL_LG(14), .FRAMEBUFFER_SUB_PIXEL_WIDTH(6), .FRAMEBUFFER_RGB565(1),
             .SUB_PIXEL_CALC_PRECISION(8), .FRAMEBUFFER_ENABLE_ALPHA_CHANNEL(0), .ENABLE_STENCIL_BUFFER(0),
             .ENABLE_DEPTH_BUFFER(1), .TMU_COUNT(1), .ENABLE_MIPMAPPING(1), .ENABLE_TEXTURE_FILTERING(1),
-            .TEXTURE_PAGE_SIZE(TEX_PAGE), .ENABLE_EXTERNAL_TEXTURE_MEMORY(1), .CACHE_SIZE(CACHE_SIZE), .ENABLE_FOG(1),
+            .TEXTURE_PAGE_SIZE(TEX_PAGE), .ENABLE_EXTERNAL_TEXTURE_MEMORY(1), .CACHE_SIZE(CACHE_SIZE), .CACHE_TAG_RAM(CACHE_TAG_RAM), .CACHE_KEEP(CACHE_KEEP),
+            .TMU_FIFO_LG(TMU_FIFO_LG), .CACHE_CMDQ_LG(QC_CMDQ_LG), .CACHE_CREDITS(QC_CREDITS), .XBAR_ISSUE(UNIT_ISSUE), .ENABLE_FOG(1),
             .MAX_TEXTURE_SIZE(256), .ADDR_WIDTH(32), .ID_WIDTH(SID), .DATA_WIDTH(64),
             .RASTERIZER_FLOAT_PRECISION(RAST_FLOAT_PREC), .RASTERIZER_FIXPOINT_PRECISION(RAST_FIX_PREC),
             .RASTERIZER_ENABLE_FLOAT_INTERPOLATION(0),
@@ -197,7 +232,7 @@ module bm_gpu_top #(
             .EXT_CMD_FILTER(1),
             .COLOR_SWAP(COLOR_SWAP)
         ) rix (
-            .aclk(clk_g), .resetn(resetn_g), .colorSwap(cswap_run), .m_axi_awuser(awuser[i]), .m_axi_aruser(aruser[i]),
+            .aclk(clk_g), .resetn(resetn_g), .texCacheFlush(tex_flush), .colorSwap(cswap_run), .m_axi_awuser(awuser[i]), .m_axi_aruser(aruser[i]),
             .s_cmd_axis_tvalid(c_v[i]), .s_cmd_axis_tready(c_r[i]), .s_cmd_axis_tlast(1'b0), .s_cmd_axis_tdata(c_d[i*32 +: 32]),
             .m_cmd_resp_axis_tvalid(rv), .m_cmd_resp_axis_tready(i == 0 ? r0_r : 1'b1), .m_cmd_resp_axis_tlast(rl),
             .m_cmd_resp_axis_tdata(rd),
@@ -267,7 +302,7 @@ module bm_gpu_top #(
         .avl_address(c_address), .avl_burstcount(c_burstcount), .avl_waitrequest(c_waitrequest),
         .avl_readdata(c_readdata), .avl_readdatavalid(c_readdatavalid), .avl_read(c_read),
         .avl_writedata(c_writedata), .avl_byteenable(c_byteenable), .avl_write(c_write));
-    avl_l2_mo #(.SIZE_KB(L2_KB), .AW(29), .BCW(8), .WIN_LO(TEX_WIN_LO), .WIN_HI(TEX_WIN_HI), .SNOOP(1)) l2 (
+    avl_l2_mo #(.SIZE_KB(L2_KB), .AW(29), .BCW(8), .WIN_LO(TEX_WIN_LO), .WIN_HI(TEX_WIN_HI), .SNOOP(1), .RQ_LG(L2_RQ_LG)) l2 (
         .clk(clk_g), .resetn(resetn_g), .inv_all(l2inv), .off(1'b0), .idle(), .hits(l2h), .misses(l2m),
         .s_address(c_address), .s_read(c_read), .s_write(c_write), .s_burstcount(c_burstcount),
         .s_writedata(c_writedata), .s_byteenable(c_byteenable), .s_waitrequest(c_waitrequest),

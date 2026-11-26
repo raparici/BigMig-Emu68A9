@@ -160,6 +160,13 @@ module InternalFramebufferCommandHandler
     reg  [MEM_ADDR_WIDTH - 1 : 0]   clrAddr;
     reg                             clean;
     reg  [PIXEL_WIDTH - 1 : 0]      cleanValue;
+    // `clean` covers only the words the clear wrote, [0, cleanWords): a band smaller than the RAM leaves the words
+    // past it holding an earlier band's data, so a MEMSET is skipped only when all its words lie inside the clean ones
+    reg  [MEM_ADDR_WIDTH : 0]       cleanWords;
+    wire [MEM_ADDR_WIDTH - 1 : 0]   cmdSizeBeats = cmdSize[PIXEL_PER_BEAT_LOG2 +: MEM_ADDR_WIDTH];
+    // the MEMSET's word count, wrapped as its loop wraps it (the whole RAM's size wraps to 0)
+    wire [MEM_ADDR_WIDTH : 0]       cmdWords = (cmdSizeBeats == 0) ? (1 << MEM_ADDR_WIDTH) : { 1'b0, cmdSizeBeats };
+    wire                            cleanCovers = cmdWords <= cleanWords;
     wire                            fullMask = &confMask;
     wire                            memsetIsFull = !confEnableScissor && fullMask;
     wire                            clrInCommit = (clrNext + 2) <= { 1'b0, cmdMemAddr };
@@ -216,6 +223,7 @@ module InternalFramebufferCommandHandler
             s_axis_tready <= 0;
             cocActive <= 0;
             clean <= 0;
+            cleanWords <= 0;
             forceFull <= 0;
         end
         else
@@ -247,7 +255,7 @@ module InternalFramebufferCommandHandler
                         scissorEndX <= confScissorEndX;
                         scissorEndY <= confScissorEndY;
 
-                        if (confClearOnCommit && clean && memsetIsFull && (cleanValue == confClearColor) && !cmdCommit && !cmdRead)
+                        if (confClearOnCommit && clean && cleanCovers && memsetIsFull && (cleanValue == confClearColor) && !cmdCommit && !cmdRead)
                             cmdState <= COMMAND_SKIP;
                         else
                         begin
@@ -388,6 +396,7 @@ module InternalFramebufferCommandHandler
                     writeEnablePort <= 0;
                     cmdState <= COMMAND_WAIT_FOR_COMMAND;
                     clean <= cocActive;
+                    cleanWords <= fbWords;
                     cocActive <= 0;
                     forceFull <= 0;
                 end
@@ -429,6 +438,7 @@ module InternalFramebufferCommandHandler
                     cocActive <= 0;
                     clean <= 1;
                     cleanValue <= cocValue;
+                    cleanWords <= fbWords;
                     cmdState <= COMMAND_WAIT_FOR_COMMAND;
                 end
             end

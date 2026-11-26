@@ -56,6 +56,12 @@ module RasterIXCoreIF #(
     parameter TEXTURE_PAGE_SIZE = 2048,
     parameter ENABLE_EXTERNAL_TEXTURE_MEMORY = 0,
     parameter CACHE_SIZE = 1024,
+    // the quad texture cache (see RasterIXRenderCore)
+    parameter CACHE_TAG_RAM = 0,
+    parameter CACHE_KEEP = 0,
+    parameter TMU_FIFO_LG = 5,
+    parameter CACHE_CMDQ_LG = 5,
+    parameter CACHE_CREDITS = 0,
 
     // Enables the fog unit
     parameter ENABLE_FOG = 1,
@@ -100,6 +106,7 @@ module RasterIXCoreIF #(
 (
     input  wire                                 aclk,
     input  wire                                 resetn,
+    input  wire                                 texCacheFlush,  // CACHE_KEEP's flush
 
     // AXI Stream command interface
     input  wire                                 s_cmd_axis_tvalid,
@@ -634,6 +641,11 @@ module RasterIXCoreIF #(
         .TMU_COUNT(TMU_COUNT),
         .ENABLE_EXTERNAL_TEXTURE_MEMORY(ENABLE_EXTERNAL_TEXTURE_MEMORY),
         .CACHE_SIZE(CACHE_SIZE),
+        .CACHE_TAG_RAM(CACHE_TAG_RAM),
+        .CACHE_KEEP(CACHE_KEEP),
+        .TMU_FIFO_LG(TMU_FIFO_LG),
+        .CACHE_CMDQ_LG(CACHE_CMDQ_LG),
+        .CACHE_CREDITS(CACHE_CREDITS),
         .ENABLE_MIPMAPPING(ENABLE_MIPMAPPING),
         .ENABLE_TEXTURE_FILTERING(ENABLE_TEXTURE_FILTERING),
         .ENABLE_FOG(ENABLE_FOG),
@@ -653,6 +665,7 @@ module RasterIXCoreIF #(
     ) graphicCore (
         .aclk(aclk),
         .resetn(resetn),
+        .texCacheFlush(texCacheFlush),
         
         .s_cmd_axis_tvalid(s_cmd_axis_tvalid),
         .s_cmd_axis_tready(s_cmd_axis_tready),

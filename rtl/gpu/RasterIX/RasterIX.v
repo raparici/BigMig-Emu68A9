@@ -203,6 +203,7 @@ module RasterIX #(
             ) rixif (
                 .aclk(aclk),
                 .resetn(resetn),
+                .texCacheFlush(1'b0),
 
                 .m_cmdf_axis_tvalid(m_cmdf_axis_tvalid),
                 .m_cmdf_axis_tready(m_cmdf_axis_tready),

@@ -46,7 +46,10 @@ module PixelPipeline
 
     parameter KEEP_WIDTH = 1,
 
-    parameter ATTRIBUTE_SIZE = 32
+    parameter ATTRIBUTE_SIZE = 32,
+
+    // the TMU's fragment FIFO, lg (5 = 32, as RasterIX)
+    parameter TMU_FIFO_LG = 5
 )
 (
     input  wire                                     aclk,
@@ -167,7 +170,8 @@ module PixelPipeline
         .SUB_PIXEL_CALC_PRECISION(SUB_PIXEL_CALC_PRECISION),
         .TEXEL_WIDTH(TEXEL_WIDTH),
         .ENABLE_LOD_CALC(ENABLE_LOD_CALC),
-        .ENABLE_TEXTURE_FILTERING(ENABLE_TEXTURE_FILTERING)
+        .ENABLE_TEXTURE_FILTERING(ENABLE_TEXTURE_FILTERING),
+        .FIFO_DEPTH_LG(TMU_FIFO_LG)
     ) tmu0 (
         .aclk(aclk),
         .resetn(resetn),
@@ -258,7 +262,8 @@ module PixelPipeline
                 .SUB_PIXEL_CALC_PRECISION(SUB_PIXEL_CALC_PRECISION),
                 .TEXEL_WIDTH(TEXEL_WIDTH),
                 .ENABLE_LOD_CALC(ENABLE_LOD_CALC),
-                .ENABLE_TEXTURE_FILTERING(ENABLE_TEXTURE_FILTERING)
+                .ENABLE_TEXTURE_FILTERING(ENABLE_TEXTURE_FILTERING),
+                .FIFO_DEPTH_LG(TMU_FIFO_LG)
             ) tmu1 (
                 .aclk(aclk),
                 .resetn(resetn),

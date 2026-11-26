@@ -37,6 +37,16 @@ module RasterIXRenderCore #(
     parameter TEXTURE_PAGE_SIZE = 2048,
     parameter ENABLE_EXTERNAL_TEXTURE_MEMORY = 0,
     parameter CACHE_SIZE = 1024,
+    // the quad texture cache's tags: 0 = registers, 1 = block RAM
+    parameter CACHE_TAG_RAM = 0,
+    // 1 = the quad texture cache keeps its lines across texture binds and is flushed by texCacheFlush;
+    // 0 = flushed at every bind, as RasterIX
+    parameter CACHE_KEEP = 0,
+    // the texture path's run-ahead: the TMU's fragment FIFO (lg), the quad cache's command queue (lg) and its
+    // fills in flight (0 = the G2_CREDITS macro)
+    parameter TMU_FIFO_LG = 5,
+    parameter CACHE_CMDQ_LG = 5,
+    parameter CACHE_CREDITS = 0,
 
     // Enables the fogging unit
     parameter ENABLE_FOG = 1,
@@ -108,6 +118,7 @@ module RasterIXRenderCore #(
 (
     input  wire                                 aclk,
     input  wire                                 resetn,
+    input  wire                                 texCacheFlush,  // CACHE_KEEP: a submission starts
 
     // AXI Stream command interface
     input  wire                                 s_cmd_axis_tvalid,
@@ -628,6 +639,7 @@ module RasterIXRenderCore #(
             TextureReader textureMemoryTMU0 (
                 .aclk(aclk),
                 .resetn(resetn),
+                .flush(texCacheFlush),
                 .enable(textureCacheEnableTmu0),
                 .nearest(!confTMU0TextureConfig[RENDER_CONFIG_TMU_TEXTURE_MAG_FILTER_POS]),
 
@@ -673,6 +685,10 @@ module RasterIXRenderCore #(
             defparam textureMemoryTMU0.ADDR_WIDTH = ADDR_WIDTH;
             defparam textureMemoryTMU0.PAGE_SIZE = TEXTURE_PAGE_SIZE;
             defparam textureMemoryTMU0.CACHE_SIZE = CACHE_SIZE;
+            defparam textureMemoryTMU0.TAG_RAM = CACHE_TAG_RAM;
+            defparam textureMemoryTMU0.KEEP = CACHE_KEEP;
+            defparam textureMemoryTMU0.QC_CMDQ_LG = CACHE_CMDQ_LG;
+            defparam textureMemoryTMU0.QC_CREDITS = CACHE_CREDITS;
 
         end
         else
@@ -774,6 +790,7 @@ module RasterIXRenderCore #(
                 TextureReader textureMemoryTMU1 (
                     .aclk(aclk),
                     .resetn(resetn),
+                    .flush(texCacheFlush),
                     .enable(textureCacheEnableTmu1),
                     .nearest(!confTMU1TextureConfig[RENDER_CONFIG_TMU_TEXTURE_MAG_FILTER_POS]),
 
@@ -819,6 +836,10 @@ module RasterIXRenderCore #(
                 defparam textureMemoryTMU1.ADDR_WIDTH = ADDR_WIDTH;
                 defparam textureMemoryTMU1.PAGE_SIZE = TEXTURE_PAGE_SIZE;
                 defparam textureMemoryTMU1.CACHE_SIZE = CACHE_SIZE;
+                defparam textureMemoryTMU1.TAG_RAM = CACHE_TAG_RAM;
+                defparam textureMemoryTMU1.KEEP = CACHE_KEEP;
+                defparam textureMemoryTMU1.QC_CMDQ_LG = CACHE_CMDQ_LG;
+                defparam textureMemoryTMU1.QC_CREDITS = CACHE_CREDITS;
 
             end
             else
@@ -1654,6 +1675,7 @@ module RasterIXRenderCore #(
     defparam pixelPipeline.ENABLE_LOD_CALC = ENABLE_MIPMAPPING;
     defparam pixelPipeline.ENABLE_TEXTURE_FILTERING = ENABLE_TEXTURE_FILTERING;
     defparam pixelPipeline.ENABLE_FOG = ENABLE_FOG;
+    defparam pixelPipeline.TMU_FIFO_LG = TMU_FIFO_LG;
 
     ////////////////////////////////////////////////////////////////////////////
     // STEP 5
