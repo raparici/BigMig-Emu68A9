@@ -67,14 +67,14 @@ very fast" would only be half a claim; the other half is that it feels like an F
 
 | | |
 |---|---|
-| **CPU** | **68EC020, 68040 or 68060+**, per config from the OSD, via the Emu68-A9 JIT — **about 840 MIPS** at 1.2 GHz, on a dedicated ARM core |
+| **CPU** | **68EC020, 68040 or 68060+**, per config from the OSD, via the Emu68-A9 JIT — **about 840 MIPS** at 1.2 GHz, on a dedicated ARM core; the 68040 and 68060+ with their **MMU**, switched on from the OSD |
 | **FPU** | 68882-class, **double precision** — switchable on the 020, always there on the 040 and 060+ — plus a ROM that puts AmigaOS's maths libraries on it |
 | **SIMD** | **OMMX** — an open vector extension; the AMMX instruction set is a subset, so AMMX software runs |
 | **Chipset** | OCS / ECS / AGA — unmodified Minimig logic, in the fabric |
 | **Chip RAM** | 2 MB, reached through a direct window (see below) |
 | **Fast RAM** | 264 MB, served by the JIT from HPS DDR3 |
 | **RTG** | **ZZ9000** Zorro III graphics, up to 1920×1080, ARM-native blitter — and a native-rate analog output up to 640×480 |
-| **Ethernet** | the **ZZ9000 network function** — the stock `ZZ9000Net.device` takes a DHCP lease and holds a routed IP session on the real LAN |
+| **Ethernet** | the **ZZ9000 network function** — the stock `ZZ9000Net.device` on the real LAN, through Minimig's own interface modes (eth0, eth1, macvlan, tap0) |
 | **16-bit audio** | **bigmigAHI** — a 16-bit card of our own, with the `bigmigAHI.audio` AHI driver (Toni Wilen's UAESND driver for WinUAE, adapted): 8 streams, 16-bit stereo, mixed on the ARM |
 | **MP3** | **MHI** — players that support it (AmigaAMP) hand MP3 decoding to the ARM through `mhibigmig.library` |
 | **3D** | **BigMig 3Dx2** — a dual pipeline GPU for the Amiga: two render units in the FPGA, a 3D engine in the firmware, and our own `Warp3D.library` and `minigl.library`; a kind of compact Voodoo 3 |
@@ -98,10 +98,6 @@ very fast" would only be half a claim; the other half is that it feels like an F
   `vga_scaler=1` (and `video_mode=6` for 640×480 at 31.5 kHz); a 15 kHz CRT keeps the native output.
 * **No Toccata.** The MacroSystem Toccata, a Zorro II 16-bit sound card, is not in this core.
   Minimig's implementation of it is good work; here the 16-bit card is bigmigAHI.
-* **No MMU translation yet.** The 68040 and 68060+ answer their full MMU register set and store
-  what you write, but translation is not enabled yet — software that *probes* the MMU is happy;
-  software that needs real remapping will have to wait. MMU translation is being worked on: a
-  first evaluation is done, and it is planned for a later release.
 
 ---
 
@@ -111,7 +107,9 @@ SysInfo 4.4 at 1.2 GHz of Host Speed reads **837–842 MIPS**.
 
 * **About 70×** Minimig's TG68K with Data Cache.
 * As a 68040 the OS confirms it end to end: SysInfo reads *68040 / 68040+68882 / MMU 68040
-  (not in use)*, and WhichAmiga reads *MC68040, 68040fpu*.
+  (not in use)*, and WhichAmiga reads *MC68040, 68040fpu*. With the **MMU** row ON and MMULib
+  installed, WhichAmiga reads *68040mmu running* as a 68040 and *68060mmu running* as a 68060+, and
+  AmigaOS's `CPU` command lists the *68040-MMU* / *68060-MMU*.
 * **Chip RAM**, TestROM2 with Chip Speed at Fast: **7.6 MB/s at 607 ns** an access — above
   Minimig's TG68K with its data cache on (5.9 MB/s, 899 ns) on both counts.
 * **3D**, BigMig 3Dx2 (68060+, 3D GPU Wait on Auto, Host Speed 1.2 GHz): Alain Thellier's **CoW3D 6**
@@ -200,15 +198,13 @@ image.
 ⚠ **Do not mix releases.** Firmware and gateware are versioned and tested together; taking one
 file from an older set is the first thing to undo if something behaves strangely.
 
-⚠ **Linux version: stay on 5.15 for now.** BigMig is validated on MiSTer's **Linux
-5.15.1-MiSTer**, and there Host Speed applies live. MiSTer release 20260912 moves to **Linux
-6.18.38**, and the stock updater has offered it since 2026-09-14. BigMig has not been validated
-on 6.18 yet, and one known change there is expected to affect it: the new CPU-frequency driver
-switches off, during every change of the ARM clock, the clock that BigMig's CPU bridge runs on —
-which is why, on a 6.x kernel, BigMig's Main applies a Host Speed change only at the next Reset.
-If your card is on 6.18 (`uname -r` shows it) and BigMig misbehaves, say so in your report.
-To stay on 5.15, set `update_linux = false` in the `[MiSTer]` section of `/media/fat/downloader.ini`
-before you update — the Downloader discourages it, so turn it back on once BigMig supports 6.18.
+⚠ **Linux version: 6.18.** This release is validated on MiSTer's **Linux 6.18.38-MiSTer**, the
+kernel of MiSTer release 20260912 that the stock updater installs; keep your card up to date. Linux
+5.15.1, which earlier releases were validated on, was not tested for this one. On 6.18 the
+CPU-frequency driver switches off, during every change of the ARM clock, the clock BigMig's CPU
+bridge runs on, so BigMig's Main pauses the firmware's core for those few milliseconds — Host
+Speed applies live on 6.18 too (see [Host Speed](#host-speed-chip-speed-and-chip-cache)).
+`uname -r` shows which kernel your card runs; name it in any report.
 
 ### The sidecar, briefly
 
@@ -333,7 +329,7 @@ system:
 
 The split is deliberate: the **processor** has its own pages, the **machine** another.
 
-**Emu68-A9** — Mode, **JIT Settings**, 68882, FPU ROM, OMMX, Host Speed, Chip Speed, Chip Cache.
+**Emu68-A9** — Mode, **JIT Settings**, 68882, FPU ROM, OMMX, Host Speed, Chip Speed, Chip Cache, MMU.
 Everything that describes the CPU you are running. **JIT Settings** opens a page of its own:
 Preset, Guest Req, JIT Cache, JIT Depth, JIT Poll, Slow Chip, Slow DBF, CCRD scan, Blt Pace,
 InnerLoop, LCNT.
@@ -352,11 +348,11 @@ Every setting is saved with the config slot, so a slot can be a whole machine: a
 RTG and no sound for one title, an 020 with everything for another.
 
 **When a change takes effect.** Everything on the JIT Settings page, 3D GPU Wait, Chip Cache and
-Host Speed apply at once — Host Speed at the next Reset on a Linux 6.x kernel. They answer for a
+Host Speed apply at once. They answer for a
 moment on the page's last line: a JIT setting or 3D GPU Wait says `<name>: applied` when the firmware
 has taken the change and `<name>: queued (no ack)` when it has not answered — the change then waits
 for the next Reset; Host Speed, Chip Cache and ZZ9000 Network say what they did.
-Mode, 68882, FPU ROM, OMMX and Chip Speed wait for a Reset — touch one and a **Reset (apply changes)**
+Mode, 68882, FPU ROM, OMMX, Chip Speed and MMU wait for a Reset — touch one and a **Reset (apply changes)**
 row appears at the foot of the page. The Zorro boards and the hard-disk slots wait for a Reset too.
 
 ⚠ **On a board, OFF means ABSENT, not idle.**  The card leaves the autoconfig chain entirely and
@@ -412,13 +408,25 @@ The Emu68-A9 page, saved per config:
   **OMMX is ON by default**, and a config saved by an earlier release comes up with it ON too: video,
   MP3 decoding and the 3D libraries depend on it. Turn it OFF only for a program that mistakes it for
   a Vampire's AMMX and goes looking for Apollo hardware.
+* **MMU: OFF / ON.** The 68040's and 68060's own memory management unit, under the 68040 and
+  68060+ modes. **OFF**, the default, ignores the guest's MMU requests, as earlier releases did. **ON**
+  lets an operating system that uses the MMU turn it on, and it costs nothing until the OS does (the
+  firmware runs the guest's page tables on the ARM's own MMU). AmigaOS uses it through **MMULib**
+  (Thomas Richter's `68040.library` / `68060.library` and `mmu.library`, on Aminet), which looks for
+  the MMU only when it starts — so the row arms the **Reset (apply changes)** row, and while the
+  guest's MMU is on the row shows `(L)`. Tested with AmigaOS 3.2 and MMULib: the Workbench runs with
+  the MMU on, and SysInfo, WhichAmiga and `CPU` identify it.
+  ⚠ **A first step.** AMIX and NetBSD have not been tried yet, and such systems will probably need
+  more than the MMU — devices BigMig does not offer today, a SCSI controller among them. Linux/m68k
+  cannot run: the addresses its user programs live at are the firmware's own.
 
 ### Host Speed, Chip Speed and Chip Cache
 
 * **Host Speed: 800 MHz / 1000 / 1200.** The clock of the DE10-Nano's ARM cores — Linux's and
   the JIT's alike, so the Amiga speeds up with it. 800 MHz, the board's standard clock, is the
-  default. It is saved per config slot and applies at once — on a Linux 6.x kernel it is saved
-  and applied at the next Reset or core load instead, and the row says so. If a saved overclock
+  default. It is saved per config slot and applies at once: on Linux 6.18 the firmware's core is
+  paused for the few milliseconds the clock change takes, and if the new clock has not settled, the
+  row says so and the next Reset applies it. If a saved overclock
   ever stops the board from starting, the next start falls back to 800 MHz by itself.
 
   ⚠ **Use active cooling, always** — even at the standard 800 MHz. **1000 and 1200 are an
@@ -525,6 +533,22 @@ first — and the OSD **ZZ9000 Network** row prices it honestly: OFF costs liter
 socket is never opened), ON costs about half a percent.  It is the one row that applies live — its
 bridge is a Linux-side process, so switching it is the cable coming and going as far as the
 guest is concerned.
+
+The row offers the interface modes of upstream Minimig's A2065 card, through the same upstream
+code, and only the ones your Linux can run:
+
+* **eth0** — the onboard network port: the Amiga is a peer on the wired LAN with its own address
+  from your router, and MiSTer keeps its own. A config saved with the earlier ON loads as eth0.
+* **eth1** — the same on a second network adapter (a USB one, usually), when there is one.
+* **macvlan** — a LAN peer with its own MAC on the onboard port, without putting that port into
+  promiscuous mode. Wired only.
+* **tap0** — a private link between the Amiga and MiSTer's Linux; what lies beyond it (routing,
+  WiFi) is yours to set up, as on Minimig. Nothing answers DHCP there: give the Amiga a static
+  address.
+
+macvlan and tap0 need Linux 6.18 (5.15.1 has neither). As on Minimig, BigMig does no NAT and no
+address set-up of its own. eth0 is what the earlier ON did; macvlan, tap0 and eth1 have not been
+tried on a board yet.
 
 The guest negotiates DHCP, resolves its gateway by ARP, and answers pings from other machines
 on the LAN.  The card presents its own MAC address, so a stock driver and a stock TCP/IP stack
@@ -823,7 +847,8 @@ the card (the last two updates).
 * **The core** is found in `_Computer/` or the card root, where the table above puts it.
 
 It needs `Scripts/bigmig_update.sh` from the release on the card, a network connection and a set
-clock.
+clock. When BigMig starts, it checks quietly in the background, without delaying the start: only
+when a newer release is out does a notice say *Update Available. Run Check Updates.*
 
 ---
 
