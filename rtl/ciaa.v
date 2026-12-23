@@ -90,7 +90,10 @@
 //
 // Memory mapped at $BFE001-$BFEF01 (odd addresses only)
 
-module ciaa
+module ciaa #(
+	// 1 = key codes wait for the guest's handshake (ciaa_kbdq.v)
+	parameter KBD_HS_GATE = 1
+)
 (
 	input        clk,           // System clock
 	input        clk7_en,       // 7MHz clock enable (positive edge)
@@ -214,6 +217,26 @@ always @(posedge clk) begin
 	end
 end
 
+wire       key_strobe;
+wire [7:0] key_data;
+generate if (KBD_HS_GATE) begin : g_kbdq
+	ciaa_kbdq kbdq
+	(
+		.clk(clk),
+		.clk7_en(clk7_en),
+		.reset(reset),
+		.in_strobe(keystrobe),
+		.in_data(kbd_mouse_data),
+		.spmode(spmode),
+		.sdr_rd(sdr & ~wr),
+		.out_strobe(key_strobe),
+		.out_data(key_data)
+	);
+end else begin : g_nokbdq
+	assign key_strobe = keystrobe;
+	assign key_data   = kbd_mouse_data;
+end endgenerate
+
 // Serial Data Register (SDR)
 // Keyboard sends data serially, one bit at a time
 // Data arrives ROTATED RIGHT by one bit and INVERTED
@@ -223,11 +246,11 @@ always @(posedge clk) begin
 		freeze_reg <= 0;
 	end
 	else if (clk7_en) begin
-		if (keystrobe) begin
+		if (key_strobe) begin
 			// Rotate and invert incoming keyboard data
-			sdr_latch[7:0] <= ~{kbd_mouse_data[6:0],kbd_mouse_data[7]};
+			sdr_latch[7:0] <= ~{key_data[6:0],key_data[7]};
 			// Check for freeze key (Help key, scan code $5F)
-			if (hrtmon_en && (kbd_mouse_data == 8'h5f)) freeze_reg <= 1;
+			if (hrtmon_en && (key_data == 8'h5f)) freeze_reg <= 1;
 			else freeze_reg <= 0;
 		end
 		else if (wr & sdr) 
@@ -355,7 +378,7 @@ cia_int cnt
   .tb(tb),
   .alrm(alrm),
   .flag(1'b0),                      // FLAG pin not used on CIA A
-  .ser(keystrobe | ser_tx_irq),    // Keyboard or serial transmit interrupt
+  .ser(key_strobe | ser_tx_irq),   // Keyboard or serial transmit interrupt
   .data_in(data_in),
   .data_out(icr_out),
   .irq(irq),
