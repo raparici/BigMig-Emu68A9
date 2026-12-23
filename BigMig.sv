@@ -885,6 +885,9 @@ minimig minimig
 	.ide_writedata(ide_dout         ),
 	.ide_read     (ide_rd           ),
 	.ide_readdata (ide_c_readdata   ),
+	// Turbo Blitter (rtl/agnus.v)
+	.blt_turbo_en (status[56]       ),
+	.blt_cpu_busy (ram1_cpu_cs | ram1_write_busy),
 	.blit_busy    (chip_blit_busy   )
 );
 

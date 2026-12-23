@@ -84,6 +84,7 @@ module agnus_blitter
 	input	ecs,						// enable ECS extensions
 	input	clkena,						// enables blitter operation (used to slow it down)
 	input	enadma,						// no other dma channel is granted the bus
+	input	turbo_idle,					// Turbo Blitter on and blitter DMA enabled (0 = the original blitter)
 	output	reqdma,						// blitter requests dma cycle
 	input	ackdma,						// agnus dma priority logic grants dma cycle
 	output	we,							// write enable (blitter writes to memory)
@@ -512,7 +513,7 @@ always @(posedge clk)
   if (clk7_en) begin
   	if (reset || done)
   		start <= 0;
-  	else if (clkena && busy)
+  	else if ((clkena | turbo_idle) && busy)
   		start <= 1;
   end
 
@@ -603,7 +604,9 @@ always @(*)
 
 //--------------------------------------------------------------------------------------
 
-assign 	enable = enadma & clkena;
+// Turbo: a step that makes no bus access needs no slot, so it may advance in any 7 MHz slot, whoever owns the bus.
+wire	idle_step = turbo_idle & ~dma_req;
+assign 	enable = enadma & clkena | idle_step;
 assign 	reqdma = dma_req & enable;
 assign	dma_ack = ackdma;
 
@@ -769,7 +772,7 @@ always @(*)
 			submod = 1'bX;
 			dma_req = 1'b0;
 			
-			if (clkena)
+			if (clkena | turbo_idle)
 				blt_next = BLT_F; // go to the last D hold register store cycle
 			else
 				blt_next = BLT_E;

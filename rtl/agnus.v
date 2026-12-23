@@ -96,6 +96,9 @@ module agnus
 	input         ecs,             // enable ECS features
 	input         aga,             // enables AGA features
 	input         floppy_speed,    // allocates refresh slots for disk DMA
+	input         blt_turbo_en,    // Turbo Blitter on (0 = the original blitter)
+	input         blt_cpu_busy,    // the CPU port has a chip-RAM request up or a write not yet in SDRAM
+	output        dbr_cpu,         // dbr for the CPU bridge's DTACK (== dbr unless the Turbo Blitter is on)
 	output        blit_busy_o      // blitter busy, for the seam
 );
 
@@ -406,6 +409,14 @@ always @(posedge clk) if (clk7_en) begin
 		else if (bls_cnt[1:0] != BLS_CNT_MAX) bls_cnt <= bls_cnt + 2'b01;
 end
 
+// Turbo Blitter: the blitter also steps in the even slots the CPU leaves idle, never past a CPU write still on its way.
+// Sampled only at clk7_en: the gate must stay constant over the slot.
+reg         blt_turbo    = 1'b0;   // turbo allowed in this slot
+reg         blt_turbo_on = 1'b0;   // turbo selected
+always @(posedge clk) if (clk7_en) blt_turbo <= blt_turbo_en & ~blt_cpu_busy;
+always @(posedge clk) if (clk7_en) blt_turbo_on <= blt_turbo_en;
+wire        blt_clkena = cck | (blt_turbo & ~(rd | hwr | lwr));
+
 wire        blit_busy;       //blitter busy status
 wire        blit_zero;       //blitter zero status
 wire        req_blt;         //blitter dma request
@@ -421,8 +432,9 @@ agnus_blitter bl1
 	.clk7_en(clk7_en),
 	.reset(reset),
 	.ecs(ecs),
-	.clkena(cck),
+	.clkena(blt_clkena),
 	.enadma(blten & ena_blt),
+	.turbo_idle(blt_turbo_on & blten),
 	.reqdma(req_blt),
 	.ackdma(ack_blt),
 	.we(we_blt),
@@ -487,5 +499,8 @@ assign strhor_paula = hpos==(6*2+1) ? 1'b1 : 1'b0; //hack
 
 
 assign blit_busy_o = blit_busy;
+
+// In turbo, a slot held by the blitter does not refuse DTACK: the CPU's access uses the even slot after it.
+assign dbr_cpu = dbr & ~(blt_turbo_on & ack_blt & ~bltpri);
 
 endmodule

@@ -263,6 +263,8 @@ module minimig
 	input  [15:0] ide_writedata,
 	input         ide_read,
 	output [15:0] ide_readdata,
+	input         blt_turbo_en,   // Turbo Blitter on (0 = the original blitter)
+	input         blt_cpu_busy,   // the CPU port has chip-RAM traffic
 	output        blit_busy       // blitter busy, for the seam
 );
 
@@ -303,6 +305,7 @@ wire  [8:1] reg_address; 		//main register address bus
 //rest of local signals
 wire        cpu_custom;
 wire        dbr;					//data bus request, Agnus tells CPU that she is using the bus
+wire        dbr_cpu;				//dbr for the CPU bridge's DTACK (== dbr unless the Turbo Blitter is on)
 assign chip_dbr = dbr;   // DR-1 fix: expose Agnus dbr to the chip_write_retry buffer (BigMig.sv)
 wire        dbwe;					//data bus write enable, Agnus tells the RAM it's writing data
 wire        dbs;					//data bus slow down, used for slowing down CPU access to chip, slow and custor register address space
@@ -492,6 +495,9 @@ agnus AGNUS1
 	.ecs(|chipset_config[4:3]),
 	.aga(chipset_config[4]),
 	.floppy_speed(floppy_config[0]),
+	.blt_turbo_en(blt_turbo_en),
+	.blt_cpu_busy(blt_cpu_busy),
+	.dbr_cpu(dbr_cpu),
 	.blit_busy_o(blit_busy)
 );
 
@@ -690,7 +696,7 @@ minimig_m68k_bridge CPU1
 	.cck(cck),
 	.eclk(eclk),
 	.vpa(sel_cia),
-	.dbr(dbr),
+	.dbr(dbr_cpu),
 	.dbs(dbs),
 	.xbs(xbs),
 	.nrdy(gayle_nrdy & rd_cyc),
