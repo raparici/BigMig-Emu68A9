@@ -1,0 +1,17 @@
+{
+  "amix_schema": 1,
+  "generated": "2026-12-24T23:59:59Z",
+  "kit": {
+    "file": "AMIX-kit-1.10.4.tar",
+    "sha256": "49166967cea245f7ca62ee83d7883c04c5159ba0ba84f341eccc3be877752bd9",
+    "size": 51200,
+    "url": "https://github.com/raparici/BigMig-Emu68A9/releases/download/20261224/AMIX-kit-1.10.4.tar",
+    "version": "1.10.4"
+  },
+  "upstream": {
+    "file": "amix-1.1.4-k46-ide-2g.zip",
+    "sha256": "6b947984f17c57a8a78f929ab81840afc39c1142b21f4d25f87cfed73eea3eb5",
+    "size": 77940136,
+    "url": "https://github.com/amigaux/amix-media/releases/download/1.1.4/amix-1.1.4-k46-ide-2g.zip"
+  }
+}
