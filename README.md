@@ -323,7 +323,8 @@ system:
 * **Picasso96.** The guest disk carries every ZZ9000 RTG file, but the RTG *system* those files
   plug into is Picasso96, which you install first. The last freely distributable version is
   **Picasso96 2.0** on Aminet:
-  [`driver/video/Picasso96.lha`](https://aminet.net/package/driver/video/Picasso96).
+  [`driver/video/Picasso96.lha`](https://aminet.net/package/driver/video/Picasso96). It is enough for
+  an RTG Workbench and for BigMig's 3D.
 * **A TCP/IP stack** for the network — Roadshow, AmiTCP… (one you start by hand counts).
 * **A `68060.library`** for the 68060+ mode — MMULib's, on Aminet:
   [`util/libs/MMULib.lha`](https://aminet.net/package/util/libs/MMULib).
@@ -668,8 +669,8 @@ Amiga that has one.
 
 **What it needs.** **OMMX ON** on the Emu68-A9 page — OMMX is how the libraries reach the firmware's
 engine; it is ON by default. **Picasso96 and the ZZ9000**:
-the 3D draws on RTG screens. And the two libraries in `LIBS:`: the guest disk's **Install** offers
-them — it asks once, and `SetEnv BigMig3D 1` answers yes in advance. A Warp3D or MiniGL of yours is
+the 3D draws on RTG screens; the freely distributable Picasso96 2.0 is enough. And the two
+libraries in `LIBS:`: the guest disk's **Install** offers them — it asks once, and `SetEnv BigMig3D 1` answers yes in advance. A Warp3D or MiniGL of yours is
 kept once as `LIBS:Warp3D.library.orig` / `LIBS:minigl.library.orig` (and left alone if such a
 `.orig` is there already); BigMig's own older builds are updated, the same or newer ones are left.
 By hand, the disk's **`3Dx2`** drawer has **install-3dx2** — double-click it, or from a Shell
