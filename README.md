@@ -70,7 +70,7 @@ very fast" would only be half a claim; the other half is that it feels like an F
 | **CPU** | **68EC020, 68040 or 68060+**, per config from the OSD, via the Emu68-A9 JIT — **about 840 MIPS** at 1.2 GHz, on a dedicated ARM core; the 68040 and 68060+ with their **MMU**, switched on from the OSD |
 | **FPU** | 68882-class, **double precision** — switchable on the 020, always there on the 040 and 060+ — plus a ROM that puts AmigaOS's maths libraries on it |
 | **SIMD** | **OMMX** — an open vector extension; the AMMX instruction set is a subset, so AMMX software runs |
-| **Chipset** | OCS / ECS / AGA — unmodified Minimig logic, in the fabric |
+| **Chipset** | OCS / ECS / AGA — Minimig logic, in the fabric; the blitter up to twice as fast with **Turbo Blitter** (ON by default, can be switched off) |
 | **Chip RAM** | 2 MB, reached through a direct window (see below) |
 | **Fast RAM** | 264 MB, served by the JIT from HPS DDR3 |
 | **RTG** | **ZZ9000** Zorro III graphics, up to 1920×1080, ARM-native blitter — and a native-rate analog output up to 640×480 |
@@ -83,6 +83,7 @@ very fast" would only be half a claim; the other half is that it feels like an F
 | **Floppy** | ADF, normal and turbo |
 | **File sharing** | the **MiSTer Share** (`SHARE:`), on a fast path |
 | **Kickstart** | 1.3, 2.0, 3.1, 3.2, 3.2.2, 3.2.3 — including **1 MB ROMs** (512K ext-ROM + 512K Kickstart) |
+| **UNIX** | **AMIX** (Amiga UNIX, System V Release 4), with the hard disk, the Share, the network and the RTG screen — the updater makes the disk (see [AMIX, in one step](#amix-in-one-step)) |
 | **Video / audio / input** | the MiSTer framework, as every other core |
 
 ### Not here, and deliberately
@@ -240,6 +241,9 @@ like `SYS:`, with an installer.
 2. Open it and double-click **Install** — or, from a Shell, `CD BigMig:` then `Execute Install`.
 3. Reboot.
 
+The release has the same files as an ISO too, `BigMig_Guest_YYYYMMDD.iso` (volume **`BigMigCD`**). Once an Install has
+put the CD drives in place, you can put it in a free **Disk** slot while the Amiga runs: it mounts at once, no Reset.
+
 **Install is the recommended way**; the table below says what it does, for a manual install or to
 know what is behind the scenes. Install first looks at what your system already has, under any name, and **never replaces a
 file of yours without asking**: your screen modes, network settings, icons and mountfiles stay
@@ -334,9 +338,8 @@ Everything that describes the CPU you are running. **JIT Settings** opens a page
 Preset, Guest Req, JIT Cache, JIT Depth, JIT Poll, Slow Chip, Slow DBF, CCRD scan, Blt Pace,
 InnerLoop, LCNT.
 
-**System** — Chipset and RAM, then **Zorro Boards**: ZZ9000 RTG, ZZ9000 Network, BigMig AHI/MHI,
-Emu68 DevTree.
-Then the usual Joystick, ROM and HRTmon.
+**System** — Chipset, **Turbo Blitter** and RAM, then the Zorro boards: ZZ9000 RTG, ZZ9000 Network, BigMig AHI/MHI,
+Emu68 DevTree. Then the usual Joystick, ROM and HRTmon.
 
 **Drives** — the BigMig HDs board switch, four **Disk** slots for hard-disk and CD images, and
 Floppy Disk Turbo.
@@ -347,8 +350,8 @@ The main page also carries **3D GPU Wait**, right below Emu68-A9 (see
 Every setting is saved with the config slot, so a slot can be a whole machine: a 68040 with the
 RTG and no sound for one title, an 020 with everything for another.
 
-**When a change takes effect.** Everything on the JIT Settings page, 3D GPU Wait, Chip Cache and
-Host Speed apply at once. They answer for a
+**When a change takes effect.** Everything on the JIT Settings page, 3D GPU Wait, Chip Cache,
+Turbo Blitter and Host Speed apply at once. They answer for a
 moment on the page's last line: a JIT setting or 3D GPU Wait says `<name>: applied` when the firmware
 has taken the change and `<name>: queued (no ack)` when it has not answered — the change then waits
 for the next Reset; Host Speed, Chip Cache and ZZ9000 Network say what they did.
@@ -416,9 +419,9 @@ The Emu68-A9 page, saved per config:
   the MMU only when it starts — so the row arms the **Reset (apply changes)** row, and while the
   guest's MMU is on the row shows `(L)`. Tested with AmigaOS 3.2 and MMULib: the Workbench runs with
   the MMU on, and SysInfo, WhichAmiga and `CPU` identify it.
-  ⚠ **A first step.** AMIX and NetBSD have not been tried yet, and such systems will probably need
-  more than the MMU — devices BigMig does not offer today, a SCSI controller among them. Linux/m68k
-  cannot run: the addresses its user programs live at are the firmware's own.
+  **AMIX** runs on it (see [AMIX, in one step](#amix-in-one-step)). NetBSD has not been tried yet, and it
+  will probably need more than the MMU — devices BigMig does not offer today, a SCSI controller among
+  them. Linux/m68k cannot run: the addresses its user programs live at are the firmware's own.
 
 ### Host Speed, Chip Speed and Chip Cache
 
@@ -438,6 +441,16 @@ The Emu68-A9 page, saved per config:
   chip-RAM *access*, Slow Chip every instruction *executed from* chip RAM; together they add up.
 * **Chip Cache: ON / OFF.** The FPGA's cache for the CPU's reads of chip RAM. ON, the default,
   is the fast setting; OFF is only for diagnosis. It switches live.
+
+### Turbo Blitter
+
+**Turbo Blitter** (System page, **ON by default**) lets the AGA blitter also use the bus slots the CPU
+leaves idle — up to about twice as fast on big blits. It has been tested with dozens of
+demanding demos and games, and it is the default for what it gives to content made for 68040 and
+68060 AGA machines. ⚠ **Some old demos and games that time themselves against the blitter or the
+beam break with it ON: switch it OFF for them** (OSD, System page, Turbo Blitter: OFF — the stock,
+cycle-exact blitter). It applies at once, no Reset, and is saved with the config slot. While it is
+ON, BigMig says "Turbo Blitter ON" each time the Amiga starts.
 
 ### JIT Settings
 
@@ -717,6 +730,63 @@ and autoboots from them. It takes:
 Disk changes apply at the next Reset. The Drives page's **BigMig HDs Board** switch must be On —
 a new config starts with it Off — and Off removes the board altogether.
 
+BigMig writes every hard-disk image with `O_SYNC`, as MiSTer does: each write reaches the SD card before
+the Amiga is told it is done, so a power cut or a core change does not lose a write the Amiga counts as done. That
+costs some write speed. An image whose name ends in **`.unsafe.hdf`** is written through Linux's cache
+instead (on our board, small files copy to it about 13 % faster). The name is the only switch, on purpose:
+rename a copy, never your only system disk. With an `.unsafe.hdf`, wait a second after the last write
+before a Reset, a core load or a power cut. If the power goes while data is still cached, the image can
+be damaged.
+
+### Minimig images and BigMig images
+
+An HDF from Minimig for MiSTer **can be moved to BigMig and patched, but one image should not be used day
+to day on both cores.** Run the BigMig guest disk's **Install** on it before you use it on BigMig. That
+step is required, not optional: Install replaces the drivers that differ between the two machines, and
+keeps the old files (`.pre-BigMig`, `.orig`) so you can undo it.
+
+What differs, and why the guest disk is needed:
+
+* **The Share.** Minimig's `MiSTerFileSystem` works on BigMig, but only on the slow window path. Install
+  puts BigMig's handler in its place; it knows BigMig's memory map and its fast path.
+* **RTG.** Minimig's `MiSTer.card` is for Minimig's own RTG and must not be used on BigMig, whose RTG is the
+  ZZ9000. Install sets up the ZZ9000 card and offers to move Minimig's monitor file
+  (`Devs/Monitors/MiSTer`) to `SYS:Storage/Monitors`, so that no program opens a screen on a board BigMig
+  does not have.
+* **Hard disks.** BigMig has no Gayle IDE. Its disks come from `bigmigHD.device`, which BigMig provides by
+  itself, so the image boots; mountlists for `scsi.device`, IDEFix and the like find nothing.
+* **The processor.** BigMig's CPU is a 68EC020, a 68040 or a 68060+, as the config says; a Minimig image is set up
+  for a 68000 or 68020. Under 68060+ AmigaOS needs a `68060.library`, which the guest disk does not carry:
+  [MMULib](https://aminet.net/package/util/libs/MMULib) on Aminet has one.
+
+Back on Minimig, the BigMig drivers are not what that core expects. If you move an image back, restore the
+files Install kept, or keep a separate copy for each core.
+
+### AMIX, in one step
+
+AMIX is Amiga UNIX: the Amiga's own UNIX, System V Release 4. It needs a processor with an MMU, and
+BigMig has one. The updater makes a disk that is ready to start:
+
+1. With BigMig up to date (see [Check Updates](#check-updates)) and a keyboard attached, open the MiSTer
+   menu's **Scripts** entry and run **bigmig_update**. It says that BigMig is up to date and asks *Make the
+   AMIX disk and its configuration now?* Answer **yes** and wait about seven minutes.
+2. Load BigMig, open the OSD and choose **Load configuration**, then **AMIX**.
+3. The first start of AMIX asks a few questions (names, passwords, network).
+
+If the script does not ask, start BigMig once with the network connected, which renews the script, and run
+it again. From a terminal, `bigmig_update.sh --make-amix` makes the disk without asking.
+
+The updater saves the **AMIX** configuration when one of your nine slots is free; your own configurations
+and disks are never changed. With no free slot, set it in the OSD: **68040** or **68060+**, **MMU** On, a
+Kickstart 2.04 or newer, the new disk (`AMIX-BigMig-….hdf`) in the first **Disk** slot, and Reset.
+
+Making the disk downloads about 80 MB and needs about 2.1 GB free on the card. AMIX does not need the guest
+disk's Install: its drivers are already on the new disk.
+
+The disk is made on your card from the AMIX image published by the [amigaux](https://github.com/amigaux)
+project, plus BigMig's drivers for the hard disk, the Share, the network and the RTG screen. BigMig does
+not redistribute the AMIX files.
+
 ### PiStorm distributions
 
 BigMig boots distributions made for the PiStorm (Emu68) — CaffeineOS among them — from their own
@@ -843,7 +913,11 @@ the card (the last two updates).
   Check Updates tells you there is a new one and asks before replacing it; if you keep yours,
   the release's copy waits in the backup folder.
 * **A new guest disk** is downloaded beside your other hard-disk images under its own dated name,
-  never over the one you have — that one may be mounted. Mount the new one and run its Install.
+  never over the one you have — that one may be mounted. **Mount it and run its Install after the
+  update**: the drivers inside the Amiga belong to the same set, and the updater cannot install them
+  for you (see [The guest disk](#the-guest-disk)).
+* **The update script** keeps itself current as well: every run looks for a newer one first, and
+  the one it replaces is kept in the backup folder.
 * **The core** is found in `_Computer/` or the card root, where the table above puts it.
 
 It needs `Scripts/bigmig_update.sh` from the release on the card, a network connection and a set
