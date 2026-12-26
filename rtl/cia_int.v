@@ -93,7 +93,9 @@ wire [4:0] icr_new = {flag & ~icr[4], ser & ~icr[3], alrm & ~icr[2],
 reg  [4:0] icrmask_d;
 always @(posedge clk) if (clk7_en) icrmask_d <= reset ? 5'd0 : icrmask;
 assign newsrc = |(icrmask & icr_new)          // enabled source arriving now
-              | |((icrmask & ~icrmask_d) & icr); // or newly unmasked and pending
+              | |((icrmask & ~icrmask_d) & icr) // or newly unmasked and pending
+              | |(icrmask & icr & 5'b11011);    // or pending until ICR is read: Paula sets INTREQ again after
+                                                // a clear, as on the real chip; only the TOD alarm asks once
 
 assign irq   = (icrmask[0] & icr[0])    // Timer A interrupt enabled and pending
       | (icrmask[1] & icr[1])          // Timer B interrupt enabled and pending
