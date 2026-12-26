@@ -420,7 +420,9 @@ The Emu68-A9 page, saved per config:
   the MMU only when it starts — so the row arms the **Reset (apply changes)** row, and while the
   guest's MMU is on the row shows `(L)`. Tested with AmigaOS 3.2 and MMULib: the Workbench runs with
   the MMU on, and SysInfo, WhichAmiga and `CPU` identify it.
-  **AMIX** runs on it (see [AMIX, in one step](#amix-in-one-step)). NetBSD has not been tried yet, and it
+  **AMIX** runs on it (see [AMIX, in one step](#amix-in-one-step)), and so does
+  [ST060](https://aminet.net/package/misc/emu/ST060), Estrayk's Atari ST emulator for a 68060 with an
+  MMU: choose 68060+ and bring your own TOS 1.04 image. NetBSD has not been tried yet, and it
   will probably need more than the MMU — devices BigMig does not offer today, a SCSI controller among
   them. Linux/m68k cannot run: the addresses its user programs live at are the firmware's own.
 
