@@ -1,10 +1,10 @@
 {
   "schema": 2,
   "channel": "stable",
-  "generated": "2026-12-24T23:59:59Z",
+  "generated": "2026-12-26T23:59:59Z",
   "release": {
-    "tag": "20261224",
-    "notes": "https://github.com/raparici/BigMig-Emu68A9/releases/tag/20261224",
+    "tag": "20261226",
+    "notes": "https://github.com/raparici/BigMig-Emu68A9/releases/tag/20261226",
     "min_updater": 1
   },
   "set": [
@@ -20,39 +20,39 @@
       "install": "/media/fat/MiSTer_BigMig",
       "sha256": "d11df3e234e60e257889bbdbf183ee44e92b088a468e14216345a74239ea26ed",
       "size": 1863792,
-      "url": "https://github.com/raparici/BigMig-Emu68A9/releases/download/20261224/MiSTer_BigMig",
+      "url": "https://github.com/raparici/BigMig-Emu68A9/releases/download/20261226/MiSTer_BigMig",
       "version": "261224.1",
       "running_binary": true,
       "requires": {
-        "firmware": ">=0.9.392.11"
+        "firmware": ">=0.9.392.13"
       }
     },
     "core": {
       "role": "core",
-      "file": "BigMig_20261224.rbf",
+      "file": "BigMig_20261226.rbf",
       "install": "discover:bigmig_rbf",
-      "sha256": "79ce12096c0b2f4098d5caa6bafdcd85dedf870ba2fdfd88dbecd7b4b2b3d5a1",
-      "size": 4310672,
-      "url": "https://github.com/raparici/BigMig-Emu68A9/releases/download/20261224/BigMig_20261224.rbf",
-      "version": "261223",
+      "sha256": "57cbcdf22af3028d281ce462c2282992cf69dc8446e053835cf4e240adc387d9",
+      "size": 4300312,
+      "url": "https://github.com/raparici/BigMig-Emu68A9/releases/download/20261226/BigMig_20261226.rbf",
+      "version": "261225",
       "supersedes_glob": "BigMig*.rbf",
       "sidecar": {
-        "file": "BigMig_20261224.txt",
+        "file": "BigMig_20261226.txt",
         "sha256": "cbf340c01e5a509d158eaf951ebaa858639eca74fed1f146869f2016c2ef5124",
         "size": 199,
-        "url": "https://github.com/raparici/BigMig-Emu68A9/releases/download/20261224/BigMig_20261224.txt"
+        "url": "https://github.com/raparici/BigMig-Emu68A9/releases/download/20261226/BigMig_20261226.txt"
       }
     },
     "firmware": {
       "role": "firmware",
       "file": "Emu68.img",
       "install": "/media/fat/linux/Emu68.img",
-      "sha256": "a92e54010dab899dfe66526b206719d6f36a74413cfd0d9fb05ee81f1cff434e",
+      "sha256": "3b1030fee446b294a4b6642b00311a3d083d3fda4605bf38768552d400463553",
       "size": 4022304,
-      "url": "https://github.com/raparici/BigMig-Emu68A9/releases/download/20261224/Emu68.img",
-      "version": "0.9.392.11",
+      "url": "https://github.com/raparici/BigMig-Emu68A9/releases/download/20261226/Emu68.img",
+      "version": "0.9.392.13",
       "requires": {
-        "core": ">=261223"
+        "core": ">=261225"
       }
     },
     "guest": {
@@ -61,8 +61,8 @@
       "install": "discover:bigmig_guest_hdf",
       "sha256": "52eaad1f2f220eec9026119b33cac77834bb3360c35672c242ebad14093dc77c",
       "size": 8404992,
-      "url": "https://github.com/raparici/BigMig-Emu68A9/releases/download/20261224/BigMig_Guest_20261224.hdf",
-      "version": "20261224"
+      "url": "https://github.com/raparici/BigMig-Emu68A9/releases/download/20261226/BigMig_Guest_20261224.hdf",
+      "version": "20261226"
     }
   },
   "known_hashes": {
@@ -149,7 +149,8 @@
         "20261010",
         "20261019",
         "20261201",
-        "20261224"
+        "20261224",
+        "20261226"
       ]
     },
     "77cdb8d99b9adfbf2cd3baf988981b3ff96474ad28569483974ce3753c546e69": {
@@ -270,7 +271,8 @@
     "d11df3e234e60e257889bbdbf183ee44e92b088a468e14216345a74239ea26ed": {
       "role": "main",
       "tags": [
-        "20261224"
+        "20261224",
+        "20261226"
       ],
       "version": "261224.1"
     },
@@ -291,8 +293,23 @@
     "52eaad1f2f220eec9026119b33cac77834bb3360c35672c242ebad14093dc77c": {
       "role": "guest",
       "tags": [
-        "20261224"
+        "20261224",
+        "20261226"
       ]
+    },
+    "57cbcdf22af3028d281ce462c2282992cf69dc8446e053835cf4e240adc387d9": {
+      "role": "core",
+      "tags": [
+        "20261226"
+      ],
+      "version": "261225"
+    },
+    "3b1030fee446b294a4b6642b00311a3d083d3fda4605bf38768552d400463553": {
+      "role": "firmware",
+      "tags": [
+        "20261226"
+      ],
+      "version": "0.9.392.13"
     }
   }
 }

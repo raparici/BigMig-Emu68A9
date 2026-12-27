@@ -1,11 +1,11 @@
 {
   "amix_schema": 1,
-  "generated": "2026-12-24T23:59:59Z",
+  "generated": "2026-12-26T23:59:59Z",
   "kit": {
     "file": "AMIX-kit-1.10.4.tar",
     "sha256": "49166967cea245f7ca62ee83d7883c04c5159ba0ba84f341eccc3be877752bd9",
     "size": 51200,
-    "url": "https://github.com/raparici/BigMig-Emu68A9/releases/download/20261224/AMIX-kit-1.10.4.tar",
+    "url": "https://github.com/raparici/BigMig-Emu68A9/releases/download/20261226/AMIX-kit-1.10.4.tar",
     "version": "1.10.4"
   },
   "upstream": {
